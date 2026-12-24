@@ -46,8 +46,10 @@ The session formats are undocumented and change with tool updates, so passing te
 - `codex exec --skip-git-repo-check -s read-only "<prompt>"`, with stdin closed (`</dev/null`)
 - `agy --settings '{"permissions":{"allow":["mcp(agent-connector/<tool>)"]}}' -p "<prompt>"`; without the allow rule, headless Antigravity denies every MCP call
 
+Codex does not pass environment variables on to MCP servers, though its hooks get them. To give both the same scratch data, add `-c "mcp_servers.agent-connector.env.AGENT_CONNECTOR_HOME='<folder>'"` to `codex exec`; otherwise its tools use the real mailbox.
+
 To try the hook without touching user config: `claude -p --settings <file with hooks>`, or `.agents/hooks.json` in a scratch folder with `agy --no-server` (a shared server would not see `AGENT_CONNECTOR_HOME`). Codex skips a hook until the user trusts it in `/hooks`, and again after its definition changes.
 
 ## Roadmap
 
-Stages 1 (sessions and messages), 2 (new-message hook) and 3 (task board and file holds) are written; `HANDOFF.md` says what is installed and tested. The user approved stages 2–5, one at a time, each tested for real before the next: 2. hooks that announce new messages, 3. a task board and file holds, 4. starting agents headless in git worktrees, 5. a team workflow with cross-review and a local status page. Ask before changing any tool's config, for each tool separately.
+Stages 1 (sessions and messages), 2 (new-message hook) and 3 (task board and file holds) are done; `HANDOFF.md` says what is installed and tested. The user approved stages 2–5, one at a time, each tested for real before the next: 2. hooks that announce new messages, 3. a task board and file holds, 4. starting agents headless in git worktrees, 5. a team workflow with cross-review and a local status page. Ask before changing any tool's config, for each tool separately.
