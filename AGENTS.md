@@ -40,6 +40,8 @@ Each tool starts its own server process and says who it is with `--agent claude|
 
 ## Testing
 
+Use fake agents for routine tests. For live feature tests, use only low-cost models via the `test` discussion mode. If a low-cost model is unavailable, stop the live test. Never fall back to a provider default or a higher-priced model. For collaborative brainstorming and planning, use `plan` and explicitly select the best available model for each participating provider. Check availability before choosing. Respect the same discussion limits in both modes.
+
 Tests set `AGENT_CONNECTOR_USER_HOME` (where sessions are read) and `AGENT_CONNECTOR_HOME` (mailbox and cache). Set both when running code by hand, otherwise it uses the real mailbox.
 
 The session formats are undocumented and change with tool updates, so passing tests do not prove the real tools still work. To check that, run each CLI headless in a scratch folder and have it read the others' sessions and messages:

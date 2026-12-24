@@ -14,7 +14,7 @@ Yêu cầu từ đầu: càng đơn giản càng tốt, phải ổn định, ch�
 
 ## Đang ở đâu
 
-Code đã commit trên nhánh `main`, chỉ có trên máy này, không có remote.
+Phần giới hạn thảo luận nằm trên nhánh local `feature/bounded-agent-runs`, chưa gộp vào `main`. Không có remote.
 
 | Chặng | Trạng thái |
 |---|---|
@@ -22,7 +22,7 @@ Code đã commit trên nhánh `main`, chỉ có trên máy này, không có remo
 | 2. Hook báo tin mới | Xong |
 | 3. Bảng việc, giữ file | Xong |
 | Không gian chung: người điều phối, worktree theo việc, nhắc luật repo | Xong. Gồm phần worktree của chặng 4 và vai điều phối của chặng 5 |
-| 4. Tự gọi agent chạy ngầm | Chưa làm |
+| 4. Tự gọi agent chạy ngầm | Có CLI hỏi ý kiến từng lượt. Chưa tự chạy task sửa code |
 | 5. Quy trình đội, trang web theo dõi | Chưa làm |
 
 ## Việc tiếp theo
@@ -45,7 +45,9 @@ Code đã commit trên nhánh `main`, chỉ có trên máy này, không có remo
 
 ### Chống vòng lặp khi triển khai chặng 4
 
-Đã có giới hạn 6 phản hồi cho mỗi luồng hộp thư (xem README). Chưa có trình gọi agent. Khi xây dựng trình gọi, cần chặn ngay trước khi tốn tài nguyên. Các con số dưới đây là mặc định đề xuất để thử.
+Đã có giới hạn 6 phản hồi cho mỗi luồng hộp thư. CLI `src/discuss.mjs` dùng ledger riêng trong `src/runs.mjs`, giữ chỗ trước khi gọi. Xem README về cách chạy, dừng và giới hạn. Đã thử câu ngắn trên cả ba CLI trước khi thêm chế độ chọn model. Sau đó chỉ dùng tiến trình giả. Người dùng yêu cầu thử tính năng bằng model giá thấp, brainstorm và lập kế hoạch bằng model tốt nhất khả dụng. Chưa xác nhận model giá thấp của Antigravity.
+
+Giữ các nguyên tắc dưới đây khi mở rộng sang thực thi task. Hiện chỉ có hỏi ý kiến, chưa có hàng đợi tự động. Cần xử lý tiến trình giám sát bị tắt đột ngột và lỗi bàn giao trong khi Git commit trước khi giao việc sửa code tự động.
 
 1. Chỉ lead khởi tạo lượt chạy từ yêu cầu của người dùng. Mọi nhánh, task phụ, lần thử lại và tin mới trong lượt chạy kế thừa cùng `run_id` do trình gọi cấp. Agent con chỉ trả kết quả. Tin nhắn và cập nhật task không tự kích hoạt model.
 2. Trước khi khởi chạy, đặt chỗ bằng một lần cập nhật ledger chung cho cả lượt chạy. Tối đa 6 lần gọi con, 2 tiến trình con đồng thời, 15 phút tính từ lúc bắt đầu, sâu 1 cấp. Tính cả lần lỗi. Không tự cấp lại ngân sách sau khi khởi động lại. Nếu không đọc được ngân sách thì dừng.
