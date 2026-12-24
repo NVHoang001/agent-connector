@@ -31,7 +31,7 @@ Phần giới hạn thảo luận nằm trên nhánh local `feature/bounded-agen
 
 ## Việc tiếp theo
 
-**1. Dùng thật ở `một repo riêng của người dùng`, từ 25/12/2026.** Người dùng chọn repo này và Codex điều phối. Đã đặt vai và thử hook: cả ba agent nhận đúng vai, file đang giữ bị chặn. Repo chưa có git nên không có worktree theo việc, các agent tránh nhau bằng `hold_files`. Còn vướng: `docs/PHOI_HOP.md` và `docs/PHAN_CONG.md` của repo đó ghi Claude điều phối, chờ người dùng quyết. Dùng vài ngày rồi mới làm chặng 4.
+**1. Dùng thật ở `một repo riêng của người dùng`, từ 25/12/2026.** Người dùng chọn repo này và Claude điều phối, khớp với tài liệu của repo. Đã đặt vai và thử hook: cả ba agent nhận đúng vai, file đang giữ bị chặn. Repo chưa có git nên không có worktree theo việc, các agent tránh nhau bằng `hold_files`. Dùng vài ngày rồi mới làm chặng 4.
 
 **2. Chặng 4, phần còn lại: tự gọi agent.** Người dùng đã duyệt cả lộ trình, làm lần lượt; chỉ bắt đầu khi được bảo. Chạy ngầm `claude -p`, `codex exec`, `agy -p` trong worktree của việc. Rào đã hứa:
 
