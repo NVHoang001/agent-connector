@@ -14,7 +14,7 @@ Yêu cầu từ đầu: càng đơn giản càng tốt, phải ổn định, ch�
 
 ## Đang ở đâu
 
-Phần giới hạn thảo luận nằm trên nhánh local `feature/bounded-agent-runs`, chưa gộp vào `main`. Không có remote.
+Mọi phần đã xong nằm trên nhánh local `main`. Không có remote.
 
 | Chặng | Trạng thái |
 |---|---|
