@@ -22,7 +22,9 @@ Each tool starts its own server process and says who it is with `--agent claude|
 - `tools.mjs`: the tools as the agents see them, `run(me, args)` returning text. Throw `UserError` for anything the calling agent can fix.
 - `sessions.mjs`: one adapter per tool (`files`, `describe`, `messages`) behind `listSessions` and `readSession`.
 - `mailbox.mjs`: one file per message plus an empty marker file per message read. Files are never rewritten, which is why no locks are needed.
-- `hook.mjs`: a separate short process each tool runs at the start of a user turn (`UserPromptSubmit`; `PreInvocation` in Antigravity). It announces unread messages, never their text, and never marks them read.
+- `ledger.mjs`: shared state that is changed, unlike messages. A folder of numbered files; the highest is current, and a change creates the next number with a hard link, which fails if another process was first. The `change` callback may run several times, so keep side effects out of it.
+- `tasks.mjs`, `holds.mjs`: the task board (one ledger per task) and file holds (one ledger for all). Holds are opt-in, per agent, and expire.
+- `hook.mjs`: a separate short process each tool runs at the start of a user turn (`UserPromptSubmit`; `PreInvocation` in Antigravity) and before a file edit (`PreToolUse`). At turn start it announces unread messages, never their text, and never marks them read. Before an edit it denies files another agent holds.
 
 ## Rules that are easy to break
 
@@ -30,6 +32,7 @@ Each tool starts its own server process and says who it is with `--agent claude|
 - **Only user and assistant text may leave `sessions.mjs`.** Session files also hold credentials (Claude's `api-request-route` records), thinking, tool output and injected context. Extend the allow-list in the `*Text` functions; do not pass records through.
 - **Do not open files needlessly when listing.** On this Windows machine, opening a session file that just changed can take over a second, and a cold listing of all sessions took 44 seconds. `describe` results are cached by path, size and mtime in `~/.agent-connector/cache/sessions-v1.json`; raise the version in that name when the cached shape or the title/project logic changes.
 - **`hook.mjs` must fail silently with exit code 0**, since exit 2 blocks the user's prompt. Antigravity parses its output strictly: one unknown key drops the whole notice. It also runs the hook before every model call, so only `invocationNum` 0 (or absent) may announce.
+- **`hook.mjs` must never answer "allow"**: that would skip the user's permission prompt. When nothing is held it prints nothing, or `{}` for Antigravity (tested: the prompt stays).
 - Codex sessions whose `source` is an object are internal sub-agents and are hidden. Older Codex sessions are `.jsonl.zst`.
 - Some Antigravity sessions have no transcript (listed with `readable: false`) or no recorded project (left out when filtering by project).
 
@@ -47,4 +50,4 @@ To try the hook without touching user config: `claude -p --settings <file with h
 
 ## Roadmap
 
-Stages 1 (the four tools) and 2 (the hook) are done; `HANDOFF.md` says what is installed and tested. The user approved stages 2–5, one at a time, each tested for real before the next: 2. hooks that announce new messages, 3. a task board and file claims, 4. starting agents headless in git worktrees, 5. a team workflow with cross-review and a local status page. Ask before changing any tool's config, for each tool separately.
+Stages 1 (sessions and messages), 2 (new-message hook) and 3 (task board and file holds) are written; `HANDOFF.md` says what is installed and tested. The user approved stages 2–5, one at a time, each tested for real before the next: 2. hooks that announce new messages, 3. a task board and file holds, 4. starting agents headless in git worktrees, 5. a team workflow with cross-review and a local status page. Ask before changing any tool's config, for each tool separately.

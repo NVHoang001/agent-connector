@@ -18,17 +18,34 @@ export function checkAgent(name, field = 'agent') {
   return name;
 }
 
-/** Absolute path with native separators. Accepts D:\x, d:/x and file:///d%3A/x. */
+/** Absolute path with native separators. Accepts D:\x, d:/x, file:///d%3A/x and Git Bash's /d/x. */
 export function cleanPath(p) {
   if (!p) return null;
   let s = String(p).trim();
   if (/^file:/i.test(s)) {
     try { s = fileURLToPath(s); } catch { return null; }
   }
+  if (process.platform === 'win32') s = s.replace(/^\/([a-z])(?=\/|$)/i, '$1:/');
   if (!path.isAbsolute(s)) throw new UserError(`project must be an absolute path, got: ${s}`);
   s = path.resolve(s);
   if (process.platform === 'win32') s = s.replace(/^[a-z]:/, (d) => d.toUpperCase());
   return s;
+}
+
+/** The one real path behind junctions, links and \\?\ forms. Works for files that do not exist yet. */
+export function realPath(p) {
+  const rest = [];
+  for (let at = p; ; at = path.dirname(at)) {
+    try { return cleanPath(path.join(fs.realpathSync.native(at), ...rest)); } catch { /* try the parent */ }
+    if (path.dirname(at) === at) return p;
+    rest.unshift(path.basename(at));
+  }
+}
+
+export function needProject(p) {
+  const project = cleanPath(p);
+  if (!project) throw new UserError('project must be the absolute path of the repo');
+  return project;
 }
 
 const key = (p) => (process.platform === 'win32' ? p.toLowerCase() : p).replace(/[\\/]+$/, '');
