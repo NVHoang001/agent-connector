@@ -40,7 +40,7 @@ Each tool starts its own server process and says who it is with `--agent claude|
 
 ## Testing
 
-Use fake agents for routine tests. For live feature tests, use only low-cost models via the `test` discussion mode. If a low-cost model is unavailable, stop the live test. Never fall back to a provider default or a higher-priced model. For collaborative brainstorming and planning, use `plan` and explicitly select the best available model for each participating provider. Check availability before choosing. Respect the same discussion limits in both modes.
+Use fake agents for routine tests. For live feature tests, use only low-cost models via the `test` discussion mode. If a low-cost model is unavailable, stop the live test. Never fall back to a provider default or a higher-priced model. Use `plan` or `brainstorm` for collaborative planning. The router selects the strongest approved models for those jobs. This account has Opus 5.6 and no Fable 5.2. Check official provider documentation for model names, prices and limits instead of probing paid models. Keep the same discussion limits across modes.
 
 Tests set `AGENT_CONNECTOR_USER_HOME` (where sessions are read) and `AGENT_CONNECTOR_HOME` (mailbox and cache). Set both when running code by hand, otherwise it uses the real mailbox.
 

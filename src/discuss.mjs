@@ -1,14 +1,30 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import { start, ask, status, stop, stopAll } from './runs.mjs';
+import { policy, quote, usd } from './model-policy.mjs';
 
-const [action, lead, id, agent, model] = process.argv.slice(2);
+const [action, ...args] = process.argv.slice(2);
 const cwd = process.cwd();
-try {
+const print = data => console.log(JSON.stringify(data));
+
+async function main() {
   if (process.env.AGENT_CONNECTOR_CHILD_RUN) throw new Error('Nested discussion commands are disabled.');
   switch (action) {
-    case 'start': start(cwd, lead, id); break; // third argument selects the mode
+    case 'preview': {
+      const [job, agent, budget] = args;
+      const settings = policy(job, budget);
+      const selection = quote({ ...settings, calls: [] }, agent);
+      const quota = settings.limit === null;
+      return print({ job, agent, model: selection.model, limit_usd: usd(settings.limit),
+        allowance_usd: quota ? null : usd(selection.reserve), max_calls: quota ? 1 : 6 });
+    }
+    case 'start': {
+      const [lead, job, budget] = args;
+      start(cwd, lead, job, budget);
+      break;
+    }
     case 'ask': {
+      const [lead, id, agent, model] = args;
       const controller = new AbortController();
       const cancel = () => controller.abort();
       process.on('SIGINT', cancel);
@@ -19,18 +35,18 @@ try {
       } finally {
         process.off('SIGINT', cancel);
         process.off('SIGTERM', cancel);
+        try { console.error(JSON.stringify(status(cwd))); } catch { /* preserve the original error */ }
       }
-      break;
+      return;
     }
     case 'status': break;
-    case 'stop': stop(cwd, lead); break; // first argument is the run id
-    case 'stop-all': stopAll(); console.log('Stop requested for all discussions.'); process.exit(0);
-    default: throw new Error('Usage: discuss.mjs start LEAD [test|plan] | ask LEAD RUN_ID AGENT [MODEL] < question.txt | status | stop RUN_ID | stop-all');
+    case 'stop': stop(cwd, args[0]); break;
+    case 'stop-all': stopAll(); console.log('Stop requested for all discussions.'); return;
+    default: throw new Error('Usage: discuss.mjs preview JOB AGENT [USD|quota] | start LEAD JOB [USD|quota] | ask LEAD RUN_ID AGENT < question.txt | status | stop RUN_ID | stop-all');
   }
-  const report = JSON.stringify(status(cwd));
-  if (action === 'ask') console.error(report);
-  else console.log(report);
-} catch (e) {
+  print(status(cwd));
+}
+try { await main(); } catch (e) {
   console.error(e.message);
   process.exitCode = 1;
 }

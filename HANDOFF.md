@@ -45,7 +45,7 @@ Phần giới hạn thảo luận nằm trên nhánh local `feature/bounded-agen
 
 ### Chống vòng lặp khi triển khai chặng 4
 
-Đã có giới hạn 6 phản hồi cho mỗi luồng hộp thư. CLI `src/discuss.mjs` dùng ledger riêng trong `src/runs.mjs`, giữ chỗ trước khi gọi. Xem README về cách chạy, dừng và giới hạn. Đã thử câu ngắn trên cả ba CLI trước khi thêm chế độ chọn model. Sau đó chỉ dùng tiến trình giả. Người dùng yêu cầu thử tính năng bằng model giá thấp, brainstorm và lập kế hoạch bằng model tốt nhất khả dụng. Chưa xác nhận model giá thấp của Antigravity.
+Đã có giới hạn 6 phản hồi cho mỗi luồng hộp thư. CLI `src/discuss.mjs` dùng ledger riêng trong `src/runs.mjs`, giữ lượt và ngân sách trước khi gọi. Xem README và `src/model-policy.mjs` về 8 loại việc, đơn giá và giới hạn. Đã kiểm tra đầu ra thật của Haiku 4.5 và GPT-6 Luna bằng câu ngắn. Khi cần tra giá, model hoặc giới hạn, dùng tài liệu chính chủ. Bộ test dùng tiến trình giả. Tài khoản không có Fable 5.2 nên dùng Opus 5.6 cho Claude khi lập kế hoạch. Antigravity chỉ được hỏi riêng theo quota, không dùng để thử tính năng.
 
 Giữ các nguyên tắc dưới đây khi mở rộng sang thực thi task. Hiện chỉ có hỏi ý kiến, chưa có hàng đợi tự động. Cần xử lý tiến trình giám sát bị tắt đột ngột và lỗi bàn giao trong khi Git commit trước khi giao việc sửa code tự động.
 

@@ -69,14 +69,29 @@ Chạy trong thư mục repo hoặc worktree cần thảo luận. Chỉ bắt đ
 
 ```powershell
 $tool = 'D:\agent-connector\src\discuss.mjs'
+node $tool preview plan claude 1.00
 $run = node $tool start codex test | ConvertFrom-Json
 'Reply OK' | node $tool ask codex $run.id claude
 node $tool status
 node $tool stop $run.id
 ```
 
-- **Thử tính năng** dùng `npm test` với tiến trình giả. Nếu cần thử thật, `test` là chế độ mặc định. Connector chỉ yêu cầu `claude-haiku-4-5` hoặc `gpt-5.4-mini`. Chưa xác nhận được model giá thấp cho Antigravity nên chặn thử thật với hãng này. Không tự đổi model khi lỗi.
-- **Brainstorm và lập kế hoạch** dùng `start codex plan`. Lead kiểm tra model tốt nhất đang có của từng hãng rồi truyền tên cụ thể sau tên agent, ví dụ `Get-Content -Raw question.txt | node $tool ask codex $run.id claude $model`. CLI yêu cầu mã model, không tự xếp hạng chất lượng. Chỉ gửi ngữ cảnh cần thiết, không gửi bí mật. Antigravity nhận câu hỏi qua tham số dòng lệnh, có thể hiện trong danh sách tiến trình.
+### Chọn model và ngân sách
+
+Lead chọn loại việc khi mở lượt, rồi chọn agent khi hỏi. Connector tự chọn model trong [bảng chính sách](src/model-policy.mjs). Lệnh `preview` chỉ đọc bảng, không gọi model hay mở lượt. Đây là các mặc định cho tài khoản này, không tự cập nhật khi nhà cung cấp ra model mới.
+
+| Loại việc | Claude | Codex | Antigravity (quota) | Giữ mỗi lần | Ngân sách mỗi lượt |
+|---|---|---|---|---:|---:|
+| `test` (mặc định), `summary` | Haiku 4.5 | GPT-6 Luna | Chặn | 0,05 USD | 0,30 USD |
+| `code`, `debug` | Sonnet 5.6 | GPT-6.2 Sol | Neon Medium | 0,25 USD | 1,50 USD |
+| `plan`, `brainstorm`, `review`, `architecture` | Opus 5.6 | GPT-6.3 Astra | Neon XHigh | 0,50 USD | 3 USD |
+
+Để thay ngân sách một lượt, dùng số USD có dấu chấm, ví dụ `node $tool start codex plan 1.00`. Lệnh `ask` vẫn chỉ hỏi ý kiến, kể cả với `code`. Khi kiểm thử, ưu tiên `npm test` với tiến trình giả. Connector không tự đổi model khi lỗi.
+
+- Trước khi chạy, connector giữ tiền trong cùng thao tác ghi ledger với việc giữ lượt. Các nhánh song song dùng chung ngân sách của lượt đó. Nếu phần còn lại không đủ giữ chỗ, lệnh bị từ chối. Với Claude có thể mở lượt nhỏ hơn mức giữ chỗ mặc định. Codex cần đủ mức trong bảng.
+- `status` báo `estimated` (ước tính đã dùng), `reserved` (đang chạy), `unverified` (khoản giữ lại vì thiếu thông tin), `remaining` (còn lại) và `overrun` (vượt ngân sách). Thiếu dữ liệu tính phí, lỗi hoặc vượt mức giữ chỗ thì dừng gọi tiếp. Chi phí thực tế có thể vượt dự toán ngay trong một lần gọi.
+- Với [Claude Code](https://code.claude.com/docs/en/cli-reference), connector truyền `--max-budget-usd` và đọc `total_cost_usd`. Với [Codex](https://developers.openai.com/codex/noninteractive/), connector dùng số token sau khi chạy và [giá API Standard](https://developers.openai.com/api/docs/pricing/), tính riêng cache và dùng giá Long trên 272.000 token đầu vào mỗi sự kiện. Số liệu có thể khác hóa đơn do gói thuê bao, nhiều yêu cầu gộp trong một lượt, phí ghi cache, tốc độ và thay đổi giá.
+- [Antigravity](https://antigravity.google/docs/plans/) có thể dùng quota, tín dụng hoặc API key. Khi chưa biết đơn giá, lượt USD chặn hãng này. Chỉ dùng `node $tool start codex plan quota` khi chấp nhận chi phí chưa xác định. Lượt đó giới hạn một lần gọi Antigravity. Chế độ thử vẫn chặn. Antigravity nhận câu hỏi qua tham số dòng lệnh, không gửi bí mật.
 - **Dừng tất cả** bằng `node $tool stop-all`. Lệnh gửi yêu cầu dừng tới các lượt đang có trong cùng kho dữ liệu. Dùng `status` ở mỗi repo để kiểm tra `active`. Mỗi tiến trình giám sát kiểm tra lệnh dừng sau mỗi 0,5 giây trong lúc gọi. Không có tiến trình chờ khi rảnh.
 - Mỗi repo có một lượt đang mở, dùng chung giữa các worktree. Mỗi lượt tối đa 6 lần gọi, 2 tiến trình con cùng lúc và 15 phút kể từ `start`. Một câu hỏi tối đa 12.000 ký tự, tổng stdout và stderr tối đa 128 KiB mỗi lần gọi. Lượt lỗi vẫn bị tính. Lead chỉ được thử lại một lần nếu hệ điều hành tạm thời không tạo được tiến trình (`EAGAIN`).
 - Trùng câu hỏi cho cùng agent sẽ bị từ chối. Cùng agent trả lời trùng thì dừng cả lượt. So sánh chỉ chuẩn hóa khoảng trắng. Lead phải tự dừng khi không có bằng chứng mới. Không tự gọi tiếp theo câu trả lời. Ledger ở `~/.agent-connector/runs/` lưu trạng thái và mã băm của nội dung. CLI của hãng có thể lưu lịch sử riêng.
@@ -107,8 +122,8 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 
 ## Giới hạn
 
-- Giới hạn CLI tính theo số lần khởi chạy trong một lượt, không kiểm soát số yêu cầu nội bộ của hãng, giá hoặc token. CLI tin tên lead do bên gọi cung cấp và dùng biến môi trường để chặn gọi lồng nhau. Lệnh gọi ngoài connector không chịu giới hạn này. Nếu tiến trình giám sát bị cưỡng bức tắt thì có thể còn tiến trình con, cần kiểm tra thủ công.
-- Giới hạn 6 lượt áp dụng cho chuỗi `reply_to`. Tin gốc mới, thông báo trạng thái task và lệnh gọi model trực tiếp ngoài connector không dùng bộ đếm này. Chưa có giới hạn số token hay chi phí API. Mở lại phiên của cả ba agent để dùng cùng phiên bản server.
+- Ngân sách CLI kiểm soát quyết định khởi chạy trong từng lượt của một repo. Không có trần hóa đơn theo ngày hoặc trên toàn tài khoản. CLI tin tên lead do bên gọi cung cấp và dùng biến môi trường để chặn gọi lồng nhau. Lệnh gọi ngoài connector không chịu giới hạn này. Nếu tiến trình giám sát bị cưỡng bức tắt thì có thể còn tiến trình con, cần kiểm tra thủ công.
+- Giới hạn 6 phản hồi áp dụng cho chuỗi `reply_to`. Tin gốc mới và thông báo trạng thái task không dùng bộ đếm này. Mở lại phiên của cả ba agent để dùng cùng phiên bản server.
 - Tin nhắn không tự đánh thức agent: agent chỉ được báo khi người dùng gửi câu tiếp theo (nếu đã cài hook), hoặc khi tự gọi `read_messages`.
 - "Đã đọc" tính theo agent, không theo phiên: hai phiên Codex cùng repo thì phiên đọc trước nhận tin.
 - Worktree không tự bị xóa. Sau khi gộp nhánh, xóa bằng `git worktree remove <thư mục>`.

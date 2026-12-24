@@ -4,13 +4,12 @@ import { spawn, spawnSync } from 'node:child_process';
 import { checkAgent, dataHome, listDir, newId, realPath, samePath, UserError } from './common.mjs';
 import { read, update, prune } from './ledger.mjs';
 import { coordinatorOf, repoOf } from './workspace.mjs';
+import { policy, quote, report, decode, usd } from './model-policy.mjs';
 
 const MAX_CALLS = 6;
 const MAX_ACTIVE = 2;
 const DURATION = 15 * 60_000;
 const MAX_OUTPUT = 128 * 1024;
-// Explicit candidates only. Never silently upgrade a live test to a provider default.
-const TEST_MODELS = { claude: 'claude-haiku-4-5', codex: 'gpt-5.4-mini' };
 const hash = text => createHash('sha256').update(text.trim().replace(/\s+/g, ' ')).digest('hex');
 const home = () => path.join(dataHome(), 'runs');
 const directory = repo => path.join(home(), createHash('sha256').update(process.platform === 'win32' ? repo.toLowerCase() : repo).digest('hex'));
@@ -26,15 +25,15 @@ function context(cwd, lead) {
   return { repo, dir: directory(repo) };
 }
 
-export function start(cwd, lead, mode = 'test') {
-  if (!['test', 'plan'].includes(mode)) fail('Choose test or plan.');
+export function start(cwd, lead, mode = 'test', budget) {
+  const settings = policy(mode, budget);
   const { repo, dir } = context(cwd, lead);
   const id = newId();
   const run = update(dir, old => {
     const now = Date.now();
     if (old && !old.stop && old.deadline > now && old.calls.length < MAX_CALLS) fail('Run already open: ' + old.id);
     if (old && active(old).length && old.deadline > now) fail('Wait for the previous children to exit.');
-    return { repo, lead, id, mode, deadline: now + DURATION, stop: null, calls: [] };
+    return { repo, lead, id, ...settings, deadline: now + DURATION, stop: null, calls: [] };
   });
   prune(dir);
   return run;
@@ -46,7 +45,9 @@ export function status(cwd) {
   return { id: r.id, lead: r.lead, mode: r.mode, repo: r.repo, deadline: new Date(r.deadline).toISOString(),
     used: r.calls.length, active: active(r).length,
     stop: r.stop || (Date.now() >= r.deadline ? 'expired' : r.calls.length >= MAX_CALLS ? 'limit reached' : null),
-    calls: r.calls.map(({ agent, model, status }) => ({ agent, model, status })) };
+    budget: report(r),
+    calls: r.calls.map(({ agent, model, status, cost, reserve, input_tokens, output_tokens }) =>
+      ({ agent, model, status, estimated_usd: usd(cost), allowance_usd: r.limit === null ? null : usd(reserve), input_tokens, output_tokens })) };
 }
 
 function stopDir(dir, id) {
@@ -72,18 +73,19 @@ export function stopAll() {
 }
 
 // Use native binaries, never interpolate the prompt into a shell command.
-export function command(agent, prompt, model) {
+export function command(agent, prompt, model, reserve) {
   const win = process.platform === 'win32';
   const modules = path.join(process.env.APPDATA || '', 'npm', 'node_modules');
   if (agent === 'claude') return {
     file: win ? path.join(modules, '@anthropic-ai', 'claude-code', 'bin', 'claude.exe') : 'claude',
-    args: ['-p', '--model', model, '--safe-mode', '--strict-mcp-config',
+    format: 'claude',
+    args: ['-p', '--model', model, '--max-budget-usd', String(usd(reserve)), '--output-format', 'json', '--safe-mode', '--strict-mcp-config',
       '--no-chrome', '--no-session-persistence', '--disable-slash-commands', '--tools='],
   };
   if (agent === 'codex') return {
-    file: win ? process.execPath : 'codex',
+    format: 'codex', file: win ? process.execPath : 'codex',
     args: [...(win ? [path.join(modules, '@openai', 'codex', 'bin', 'codex.js')] : []),
-      'exec', '--model', model, '--ignore-user-config', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-'],
+      'exec', '--json', '--model', model, '--ignore-user-config', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-'],
   };
   return { file: win ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : 'agy',
     args: ['--model', model, '--no-server', '--sandbox', '--mode', 'plan', '--disable-slash-commands', '-p', prompt], noStdin: true };
@@ -136,8 +138,8 @@ function execute(spec, cwd, run, prompt, cancelled, signal) {
       signal?.removeEventListener('abort', interrupt);
       const answer = Buffer.concat(chunks).toString('utf8').trim();
       if (reason instanceof Error) reject(reason);
-      else if (reason || code !== 0 || !answer) reject(new UserError(reason || 'Agent failed or returned no answer (exit ' + code + ').'));
-      else resolve(answer);
+      else if (reason || !answer || (code !== 0 && !spec.format)) reject(new UserError(reason || 'Agent failed or returned no answer (exit ' + code + ').'));
+      else resolve({ raw: answer, code });
     });
   });
 }
@@ -157,25 +159,30 @@ export async function ask(cwd, lead, id, agent, question, { launch = command, si
     if (active(r).length >= MAX_ACTIVE) fail('Two agents already running.');
     const previous = r.calls.findLast(c => c.agent === agent && c.input === input);
     if (previous && previous.status !== 'retryable') fail('Duplicate question. Summarize instead.');
-    const chosen = r.mode === 'test' ? TEST_MODELS[agent] : model;
-    if (r.mode === 'test' && !chosen) fail('No approved low-cost test model for ' + agent + '. Use a fake agent.');
-    if (r.mode === 'test' && model !== undefined && model !== chosen) fail('Test mode only permits ' + chosen);
-    if (!['test', 'plan'].includes(r.mode) || !chosen || !/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(chosen) || /^(auto|default)$/i.test(chosen)) {
-      fail('Explicitly choose the best available model for planning.');
-    }
-    return { ...r, calls: [...r.calls, { token, agent, model: chosen, input, status: 'running' }] };
+    const allocation = quote(r, agent, model);
+    return { ...r, calls: [...r.calls, { token, agent, ...allocation, input, status: 'running' }] };
   });
   const cancelled = () => {
     const now = read(dir);
     return now?.id !== id || now.stop || Date.now() >= run.deadline;
   };
-  let answer, transient = false;
+  const call = run.calls.at(-1);
+  let answer, usage = {}, transient = false;
   try {
     const prompt = 'Give one advisory answer using the supplied context. No tools, edits, delegation or messages. Follow the repo verification rules.\n' + question;
-    answer = await execute(launch(agent, prompt, run.calls.at(-1).model), cwd, run, prompt, cancelled, signal);
+    const spec = launch(agent, prompt, call.model, call.reserve);
+    const { raw, code } = await execute(spec, cwd, run, prompt, cancelled, signal);
+    if (spec.format) {
+      const decoded = decode(agent, call.model, raw);
+      const { answer: result, ...measured } = decoded;
+      usage = measured;
+      if (code !== 0 || !result) fail('Agent failed or returned an unexpected model.');
+      answer = result;
+    } else answer = raw;
   } catch (e) {
     // Only retry a known temporary failure to spawn, never a possibly billable model call.
     transient = e.code === 'EAGAIN' && !run.calls.some(c => c.status === 'retryable');
+    if (transient) usage.cost = 0;
     throw e;
   } finally {
     const output = answer && hash(answer);
@@ -184,10 +191,12 @@ export async function ask(cwd, lead, id, agent, question, { launch = command, si
       const repeated = output && r.calls.some(c => c.agent === agent && c.output === output);
       const retryable = transient && !r.calls.some(c => c.status === 'retryable');
       const result = answer ? 'finished' : retryable ? 'retryable' : 'failed';
-      const stop = r.stop || (Date.now() >= r.deadline ? 'expired' : result === 'failed' ? 'agent failed' : repeated ? 'repeated answer' : null);
-      return { ...r, stop, calls: r.calls.map(c => c.token === token ? { ...c, output, status: result } : c) };
+      const calls = r.calls.map(c => c.token === token ? { ...c, ...usage, output, status: result } : c);
+      const stop = r.stop || (Date.now() >= r.deadline ? 'expired' : usage.cost > call.reserve ? 'allowance exceeded'
+        : result === 'failed' ? 'agent failed' : repeated ? 'repeated answer' : r.limit === null ? 'quota used' : null);
+      return { ...r, stop, calls };
     });
-    if (answer && final.stop && final.stop !== 'repeated answer') fail('Run stopped: ' + final.stop);
+    if (answer && final.stop && !['repeated answer', 'quota used', 'allowance exceeded'].includes(final.stop)) fail('Run stopped: ' + final.stop);
   }
   return answer;
 }
