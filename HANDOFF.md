@@ -1,61 +1,113 @@
 # Handoff: agent-connector
 
-Cập nhật 24/12/2026. Đọc `AGENTS.md` trước (kiến trúc, luật, lệnh test); file này chỉ ghi trạng thái và việc tiếp theo.
+Cập nhật 24/12/2026. Đọc `AGENTS.md` trước (kiến trúc, luật, lệnh test), `README.md` để biết cách dùng. File này chỉ ghi trạng thái, việc tiếp theo và những điều đã quyết.
+
+## Mục tiêu
+
+Người dùng muốn **một không gian làm việc chung cho agent của 3 hãng** (Claude Code, Codex, Antigravity) trong cùng một repo:
+
+- cả ba cùng hiểu luật và tình hình của repo;
+- làm song song thì mỗi việc một worktree, không xung đột;
+- **người dùng** chọn agent nào điều phối, mỗi repo một lựa chọn khác nhau được.
+
+Yêu cầu từ đầu: càng đơn giản càng tốt, phải ổn định, chỉ đọc file session, không đọc file chứa token.
 
 ## Đang ở đâu
 
-**Chặng 1, 2, 3 xong. Thêm không gian làm việc chung:** người dùng chọn agent điều phối theo từng repo, mỗi việc một worktree, cả 3 agent được báo luật và tình hình repo ở đầu lượt. Đây là phần worktree của chặng 4 và vai điều phối của chặng 5.
+Code đã commit trên nhánh `main`, chỉ có trên máy này, không có remote.
 
-Mục tiêu người dùng nói lại: một không gian chung cho agent của 3 hãng, không xung đột; **người dùng** chọn ai điều phối, đổi được theo repo.
-
-Mục đích: 3 agent Claude Code, Codex, Antigravity cùng làm việc trong một repo. Yêu cầu gốc: càng đơn giản càng tốt, phải ổn định, chỉ đọc file session, không đọc file chứa token.
-
-| Đã kiểm tra | Kết quả |
+| Chặng | Trạng thái |
 |---|---|
-| `npm test` | 38/38 đạt |
-| Chạy thật qua CLI của 3 tool | 12/12: mỗi tool đọc được session và nhận được tin của 2 tool kia |
-| Hook báo tin, Claude Code và `agy`, cấu hình thật | Đạt: có tin thì tự báo dù câu hỏi không nhắc tới. Với cấu hình tạm: hộp trống thì im, bảo đọc thì đọc đúng tin |
-| Hook báo tin, `codex exec`, cấu hình thật | Đạt: có tin thì tự báo, không có thì im. Người dùng đã duyệt hook; đổi lệnh hoặc cấu hình hook thì phải duyệt lại, và khi chưa duyệt `codex exec` bỏ qua mà không cảnh báo |
-| Không gian chung, 3 CLI chạy cùng lúc | Đạt: 3 agent sửa cùng một file ở 3 worktree, commit vào 3 nhánh, `main` không đổi. Repo chỉ có `CLAUDE.md` nhưng Codex và Antigravity vẫn theo đúng luật nhờ hook nhắc. Codex với vai điều phối duyệt và đóng việc của Claude |
-| `agy` chạy ngầm | Dừng khi muốn chạy lệnh shell vì không ai bấm cho phép. Dặn không dùng shell thì làm trọn việc |
-| Giao diện app Codex, app Antigravity | **Chưa thử** |
-| Bảng việc, chạy thật qua Claude Code, `codex exec` và `agy` | Đạt: tự nhận việc của mình, giữ file, làm, chuyển sang review |
-| Hook chặn sửa file, Claude Code và `agy`, cấu hình thật | Đạt: file agent khác giữ bị chặn, file tự do sửa được. Với `agy`, hook không làm mất bước hỏi quyền |
-| Hook chặn sửa file, `codex exec`, cấu hình thật | Đạt, người dùng đã duyệt hook. File bị giữ không đổi, file tự do sửa được |
-| Review độc lập | Chặng 3: 13 mục, không có lỗi chặn. Sửa 12, đều có test hoặc sửa trực tiếp. Bỏ 1: dòng ngữ cảnh trong patch trùng y mẫu `*** Update File:` có thể bị chặn nhầm, hiếm và vô hại. Bản sửa chưa được review lại. Chặng 1, 2 chưa review riêng. Không gian chung: 1 lỗi chặn (commit nhầm phần chưa commit của người dùng khi worktree bị xóa dở hoặc có biến `GIT_*`), 6 lỗi nên sửa, 5 lỗi nhẹ; đã sửa lỗi chặn, các lỗi nên sửa và 3 lỗi nhẹ. Review lại: hết lỗi chặn, thêm 2 lỗi nên sửa do bản sửa gây ra, đã sửa và chạy test, chưa review lần ba |
-
-Phiên bản lúc test: Claude Code 2.1.354, Codex CLI 0.171.0 (app 26.1218; chặng 2 dùng CLI 0.180.0), Antigravity app 2.43.0, `agy` 1.6.4, Node 26.8.1.
-
-## Đã đổi trên máy, ngoài repo
-
-- Thêm mục `agent-connector` vào `~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/config/mcp_config.json`. Người dùng đã duyệt từng file. Bản sao lưu nằm cạnh file gốc, đuôi `.bak-2026-12-24-connector`.
-- Hook báo tin (chặng 2), người dùng đã duyệt từng tool: thêm `UserPromptSubmit` vào `~/.claude/settings.json` (sao lưu đuôi `.bak-2026-12-24-connector-hook`), tạo `~/.codex/hooks.json` và `~/.gemini/config/hooks.json`.
-- Hook chặn sửa file (chặng 3), người dùng đã duyệt từng tool: thêm `PreToolUse` vào cùng 3 file trên, sao lưu đuôi `.bak-2026-12-24-connector-hold`.
-- Tạo `~/.agent-connector/`. Hộp thư đang trống, tin thử đã đưa vào Thùng rác.
-- Lịch sử 3 tool còn vài phiên thử, nội dung bắt đầu bằng "Mật mã phiên…".
-- Lúc khảo sát, 3 database trong `~/.gemini` được mở trực tiếp nên sinh file `-shm`, `-wal` rỗng. File gốc không đổi. Bản chính thức không làm vậy nữa.
+| 1. Đọc session, nhắn tin | Xong |
+| 2. Hook báo tin mới | Xong |
+| 3. Bảng việc, giữ file | Xong |
+| Không gian chung: người điều phối, worktree theo việc, nhắc luật repo | Xong. Gồm phần worktree của chặng 4 và vai điều phối của chặng 5 |
+| 4. Tự gọi agent chạy ngầm | Chưa làm |
+| 5. Quy trình đội, trang web theo dõi | Chưa làm |
 
 ## Việc tiếp theo
 
-Người dùng đã duyệt cả chặng 2–5, làm lần lượt, test thật đạt mới sang chặng sau.
+**1. Thử trên app.** Người dùng hỏi dùng được trên app không. Đã trả lời: theo thiết kế là được, nhưng chưa có bằng chứng cho app Codex và app Antigravity. Người dùng chưa báo kết quả. Cách thử, sau khi tắt hẳn và mở lại app:
 
-**Chặng 4, phần còn lại: tự gọi agent.** Worktree cho từng việc đã có (`src/worktree.mjs`). Còn chạy ngầm `claude -p`, `codex exec`, `agy -p`. Rào đã hứa:
+- *Tool:* ở mỗi app, trong một repo git, bảo "Dùng agent-connector gọi get_workspace cho repo này". Đạt khi hiện người điều phối và danh sách việc.
+- *Hook báo tin:* cho một agent gửi tin về repo đó, sang app kia chỉ hỏi "1 cộng 1 bằng mấy?". Đạt khi nó tự nhắc có tin.
+- *Hook chặn file:* cho một agent giữ một file, bảo app kia sửa file đó. Đạt khi bị chặn.
+
+**2. Dùng thật ở một repo.** Người dùng nêu repo và ai điều phối. Đã khuyên dùng vài ngày trước khi làm chặng 4.
+
+**3. Chặng 4, phần còn lại: tự gọi agent.** Người dùng đã duyệt cả lộ trình, làm lần lượt; chỉ bắt đầu khi được bảo. Chạy ngầm `claude -p`, `codex exec`, `agy -p` trong worktree của việc. Rào đã hứa:
+
 - giới hạn số lượt gọi nhau, thời gian và số agent chạy cùng lúc; có lệnh dừng tất cả;
 - không dùng cờ bỏ qua mọi quyền, không push, không xóa dữ liệu;
 - chỉ người dùng duyệt việc gộp code. Tin từ agent khác không phải là sự đồng ý của người dùng.
 
-**Chặng 5, phần còn lại: quy trình đội.** Vai điều phối đã có (`set_coordinator`). Chia việc, làm, review chéo, sửa, người dùng duyệt. Có trang web local theo dõi.
+**4. Chặng 5, phần còn lại:** chia việc, làm, review chéo, sửa, người dùng duyệt; trang web local theo dõi.
+
+## Đã quyết
+
+Người dùng quyết:
+
+- Sửa cấu hình của tool nào thì hỏi riêng tool đó. Cả ba đã cho cài MCP, hook báo tin và hook chặn sửa file.
+- Đưa thư mục này vào git và commit trên máy.
+
+Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Người dùng muốn đổi thì đổi:
+
+| Điểm | Đang chọn | Phương án khác |
+|---|---|---|
+| Hai agent cùng sửa ở thư mục chính, không qua bảng việc | Cảnh báo nếu agent khác vừa sửa trong 15 phút | Chặn luôn |
+| Commit | Không tự commit. Agent chỉ dùng `commit` của `update_task` khi người dùng hoặc luật repo cho phép | Tự commit vào nhánh của việc khi chuyển sang review |
+| Dời luật sang `AGENTS.md`, `CLAUDE.md` chỉ còn `@AGENTS.md` | Chỉ làm ở repo này | Làm ở các repo khác của người dùng |
 
 ## Cần người dùng quyết
 
-1. Cấp hẳn quyền `mcp(agent-connector/…)` cho Antigravity chạy ngầm hay chỉ cấp tạm mỗi lần chạy (chặng 4). Lúc test chỉ cấp tạm.
+1. Ba điểm ở bảng trên, nếu muốn khác.
+2. Trước chặng 4: cấp hẳn quyền `mcp(agent-connector/…)` cho Antigravity chạy ngầm, hay chỉ cấp tạm mỗi lần chạy. Lúc test chỉ cấp tạm.
+
+## Đã kiểm tra
+
+| Phần | Kết quả |
+|---|---|
+| `npm test` | 38/38 đạt, khoảng 35 giây, đa số là thời gian chạy git |
+| Đọc session và nhắn tin, 3 CLI | 12/12 |
+| Hook báo tin, 3 CLI, cấu hình thật | Có tin thì tự báo dù câu hỏi không nhắc tới |
+| Hook chặn sửa file, 3 CLI, cấu hình thật | File agent khác giữ bị chặn, file tự do sửa được. Với `agy`, hook không làm mất bước hỏi quyền |
+| Không gian chung, 3 CLI chạy cùng lúc | Ba agent sửa cùng một file ở 3 worktree, commit vào 3 nhánh, `main` không đổi. Repo chỉ có `CLAUDE.md` mà Codex và Antigravity vẫn theo đúng luật. Codex điều phối đã duyệt và đóng việc của Claude |
+| App Claude (tab Code) | Gọi được tool của connector. Chưa thử hook và các tool thêm sau chặng 1 |
+| App Codex, app Antigravity | **Chưa thử** |
+| Gộp các nhánh việc vào nhánh chính | **Chưa thử thật** |
+
+**Review độc lập:** chặng 3 và phần không gian chung đã review; chặng 1, 2 chưa review riêng. Lỗi nặng nhất từng có: `commit` gom cả phần người dùng chưa commit ở thư mục chính, khi worktree bị xóa dở hoặc có biến môi trường `GIT_*`. Đã sửa, có test, review lại xác nhận hết. Các sửa đổi sau lần review lại (đường dẫn dài, worktree nằm ngoài repo) mới qua test.
+
+**Phiên bản lúc test:** Claude Code 2.1.354, Codex CLI 0.180.0 (chặng 1 thử với 0.171.0), `agy` 1.6.4, Node 26.8.1. App: Codex 26.1218, Antigravity 2.43.0.
+
+## Điều đo được, dễ mất công tìm lại
+
+- Claude Code chỉ tự nạp `CLAUDE.md`, Codex chỉ `AGENTS.md`, Antigravity nạp `AGENTS.md` và `GEMINI.md`.
+- Sandbox của Codex khóa `.git`, nên nó không tự commit trong worktree được; phải commit qua `update_task`.
+- Codex bỏ qua hook chưa được duyệt trong `/hooks`. `codex exec` không cảnh báo gì. Sửa lệnh hoặc cấu hình hook thì người dùng phải duyệt lại; chỉ sửa code trong `src/hook.mjs` thì lúc test không cần.
+- `agy` chạy ngầm dừng ngay khi cần chạy lệnh shell mà chưa được cấp quyền. Dặn không dùng shell thì nó làm trọn việc.
+- Phiên đang mở giữ bản server cũ. Muốn có tool mới thì mở phiên mới.
+
+## Đã đổi trên máy, ngoài repo
+
+| File | Đổi gì | Đuôi bản sao lưu, nằm cạnh file gốc |
+|---|---|---|
+| `~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/config/mcp_config.json` | Thêm MCP `agent-connector` | `.bak-2026-12-24-connector` |
+| `~/.claude/settings.json` | Thêm hook `UserPromptSubmit`, rồi `PreToolUse` | `.bak-2026-12-24-connector-hook`, `.bak-2026-12-24-connector-hold` |
+| `~/.codex/hooks.json`, `~/.gemini/config/hooks.json` | Tạo mới với hook báo tin, rồi thêm `PreToolUse` | `.bak-2026-12-24-connector-hold` |
+| `~/.agent-connector/` | Tạo mới. Hiện chỉ có bộ nhớ tạm; hộp thư và bảng việc trống | |
+
+- Cả ba hook trỏ thẳng tới `D:/agent-connector/src/hook.mjs`: dời thư mục này là hook và MCP ngừng chạy.
+- Lịch sử của 3 tool còn các phiên thử ngắn, đa số mở trong `D:\agent-connector\.tmp\`.
+- Lúc khảo sát chặng 1, 3 database trong `~/.gemini` được mở trực tiếp nên sinh file `-shm`, `-wal` rỗng. File gốc không đổi. Code hiện tại không làm vậy.
 
 ## Điểm yếu đã biết
 
-- Repo không có người điều phối: việc ở trạng thái `doing` chỉ agent đang làm mới chuyển được. Agent đó không quay lại thì việc kẹt; giữ file thì tự hết hạn sau 4 giờ.
-- Repo không có người điều phối: người làm có thể tự đóng việc của mình.
-- Hook `post-checkout` của repo báo lỗi thì việc bị coi là không có worktree dù thư mục đã tạo. Submodule sửa dở trong worktree không được commit, chỉ được nêu tên. Repo bare không dùng chung người điều phối giữa các worktree.
-- Hook chỉ nhắc file luật khi công cụ không nạp được file nào. Repo có cả `CLAUDE.md` và `AGENTS.md` khác nội dung thì không ai được nhắc.
-- "Đã đọc" tính theo agent, không theo phiên: hai phiên Codex cùng repo thì phiên đọc trước nhận tin, phiên kia không thấy.
-- 7 hội thoại Antigravity không có transcript, chỉ hiện tên. Khoảng 12 session của app Antigravity không ghi dự án nên không hiện khi lọc.
-- Định dạng session là nội bộ của từng tool. Sau khi một tool cập nhật mà connector đọc thiếu, xem adapter của tool đó trong `src/sessions.mjs` trước.
+Giới hạn người dùng cần biết nằm trong `README.md`. Ngoài ra:
+
+- **Repo không có người điều phối:** chỉ agent đang làm mới trả việc lại được, nên nó không quay lại thì việc kẹt; người làm cũng tự đóng được việc của mình.
+- **Nhắc luật:** hook chỉ nhắc khi tool không nạp được file luật nào. Repo có cả `CLAUDE.md` và `AGENTS.md` khác nội dung thì không ai được nhắc.
+- **Git ít gặp:** hook `post-checkout` của repo báo lỗi thì việc bị coi là không có worktree dù thư mục đã tạo; submodule sửa dở không được commit, chỉ được nêu tên; repo bare, và worktree của việc nằm trong submodule, không thấy người điều phối.
+- **Hook chặn file:** dòng ngữ cảnh trong patch trùng y mẫu `*** Update File:` có thể bị chặn nhầm. Hiếm và vô hại nên bỏ qua.
+- **Session Antigravity:** 7 hội thoại không có transcript, chỉ hiện tên. Khoảng 12 session của app không ghi dự án nên không hiện khi lọc.
+- **Định dạng session** là nội bộ của từng tool. Connector đọc thiếu sau khi một tool cập nhật thì xem adapter của tool đó trong `src/sessions.mjs` trước.
