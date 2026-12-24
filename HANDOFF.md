@@ -41,7 +41,17 @@ Code đã commit trên nhánh `main`, chỉ có trên máy này, không có remo
 - không dùng cờ bỏ qua mọi quyền, không push, không xóa dữ liệu;
 - chỉ người dùng duyệt việc gộp code. Tin từ agent khác không phải là sự đồng ý của người dùng.
 
-**4. Chặng 5, phần còn lại:** chia việc, làm, review chéo, sửa, người dùng duyệt; trang web local theo dõi.
+**4. Chặng 5, phần còn lại:** chia việc, làm, kiểm chứng theo luật từng repo, người dùng duyệt; trang web local theo dõi. Người dùng chọn để từng repo quy định việc kiểm chéo và tiêu chí đạt.
+
+### Chống vòng lặp khi triển khai chặng 4
+
+Đã có giới hạn 6 phản hồi cho mỗi luồng hộp thư (xem README). Chưa có trình gọi agent. Khi xây dựng trình gọi, cần chặn ngay trước khi tốn tài nguyên. Các con số dưới đây là mặc định đề xuất để thử.
+
+1. Chỉ lead khởi tạo lượt chạy từ yêu cầu của người dùng. Mọi nhánh, task phụ, lần thử lại và tin mới trong lượt chạy kế thừa cùng `run_id` do trình gọi cấp. Agent con chỉ trả kết quả. Tin nhắn và cập nhật task không tự kích hoạt model.
+2. Trước khi khởi chạy, đặt chỗ bằng một lần cập nhật ledger chung cho cả lượt chạy. Tối đa 6 lần gọi con, 2 tiến trình con đồng thời, 15 phút tính từ lúc bắt đầu, sâu 1 cấp. Tính cả lần lỗi. Không tự cấp lại ngân sách sau khi khởi động lại. Nếu không đọc được ngân sách thì dừng.
+3. Chỉ gọi tiếp khi có câu hỏi cụ thể chưa giải quyết. Khi nhận lại cùng kết luận trên cùng phiên bản và không có bằng chứng mới, dừng sớm. Chỉ thử lại lỗi tạm thời một lần trong hạn mức. Không lặp khi bị từ chối quyền, hết ngân sách hoặc thiếu dữ liệu người dùng.
+4. Hết hạn hoặc người dùng yêu cầu dừng thì khóa lượt chạy trước, hủy hàng đợi và dừng cây tiến trình do lượt đó tạo. Báo số lượt đã dùng, bằng chứng và điểm còn vướng. Chỉ người dùng mới cho phép tiếp tục với ngân sách mới. Dừng thảo luận không đồng nghĩa với duyệt task.
+5. Test bằng tiến trình giả trước khi gọi model thật. Thử vòng A → B → C → A, hai nhánh tranh lượt cuối, đổi luồng tin, lỗi lặp, lead khởi động lại, tiến trình con treo và dừng tất cả. Xác minh số lần thực sự tạo tiến trình và không còn tiến trình con sau khi dừng.
 
 ## Đã quyết
 

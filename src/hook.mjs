@@ -43,7 +43,7 @@ function role(agent, folder) {
   const lead = coordinatorOf(folder);
   if (!lead) return null;
   return lead === agent
-    ? 'the user chose you as coordinator of this repo. Split work for several agents with create_task, check what comes to review, and ask the user before merging a task branch.'
+    ? 'the user chose you as coordinator of this repo. Split work with create_task. Follow this repo’s verification and cross-review rules. Ask the user before merging a task branch.'
     : `the user chose ${lead} as coordinator of this repo. Work given to you is on the task board (get_workspace); hand it in with status review.`;
 }
 

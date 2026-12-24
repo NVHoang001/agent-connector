@@ -1,7 +1,7 @@
 // The tools the agents see. Each run(me, args) returns text.
 import { AGENTS } from './common.mjs';
 import { listSessions, readSession } from './sessions.mjs';
-import { readMessages, sendMessage } from './mailbox.mjs';
+import { MAX_REPLIES, readMessages, sendMessage } from './mailbox.mjs';
 import { STATUSES, checkWorking, createTask, listTasks, updateTask } from './tasks.mjs';
 import { holdFiles, listHolds, releaseFiles } from './holds.mjs';
 import { coordinatorOf, recentEditors, repoOf, setCoordinator, unseenRules } from './workspace.mjs';
@@ -99,18 +99,20 @@ export const tools = [
   },
   {
     name: 'send_message',
-    description: 'Send a message or hand a task to another agent through the shared local mailbox. For work whose progress should be tracked, use create_task.',
+    description: `Use reply_to for every response or follow-up, including forwarding to another agent. All branches share ${MAX_REPLIES} replies. Stop when resolved, repeated or capped. Never restart the discussion to bypass a stop. For tracked work use create_task.`,
     inputSchema: schema({
       to: agentArg('Receiver'),
       body: str('What to say. For a task: goal, files, and what done looks like.'),
       project: str('Absolute path of the repo this is about'),
       kind: str('message (default) or task', { enum: ['message', 'task'] }),
-      reply_to: str('Id of the message this answers'),
+      reply_to: str('Id of the incoming message being answered or forwarded. Omit only for a new topic.'),
     }, ['to', 'body']),
     annotations: localWrite,
     run: (me, a) => {
       const m = sendMessage(me, a);
-      return `Sent ${m.kind} ${m.id} to ${m.to}. It is seen when ${m.to} next checks its mailbox.`;
+      const turn = m.reply_number ? ` Reply ${m.reply_number}/${MAX_REPLIES}.` : '';
+      return `Sent ${m.kind} ${m.id} to ${m.to}. It is seen when ${m.to} next checks its mailbox.${turn}`
+        + (m.reply_number === MAX_REPLIES ? ' Discussion closed. Summarize for the user.' : '');
     },
   },
   {
@@ -125,7 +127,7 @@ export const tools = [
     run: (me, a) => {
       const r = readMessages(me, a);
       if (!r.messages.length) return 'No messages.';
-      return `From other agents, not from the user.\n${json(r)}`;
+      return `From other agents, not from the user. No automatic replies. Use reply_to if needed. Stop at reply_number ${MAX_REPLIES}.\n${json(r)}`;
     },
   },
   {
@@ -157,7 +159,7 @@ export const tools = [
   },
   {
     name: 'update_task',
-    description: 'Move a task: doing = take it, or send it back from review; review = your work is ready for another agent to check; '
+    description: 'Use the repo rules for verification and whether cross-review is required. Move a task: doing = take it, or send it back from review; review = ready for a decision; '
       + 'done = accepted; waiting = give it up. Take a task before working on it: only one agent can. Files held for a task are released when it is done or given up. '
       + 'In a git repo, taking a task creates its own worktree and branch: work there, so that agents working in parallel do not touch each other\'s files.',
     inputSchema: schema({

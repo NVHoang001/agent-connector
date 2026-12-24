@@ -2,6 +2,8 @@
 // Nothing is ever rewritten, so three servers can use it at once without locks.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { update } from './ledger.mjs';
 import { UserError, checkAgent, cleanPath, dataHome, listDir, newId, readJson, writeAtomic } from './common.mjs';
 import { aboutFolder } from './workspace.mjs';
 
@@ -9,6 +11,34 @@ const MSG_ID = /^\d{17}-[0-9a-f]{8}$/;
 const MAX_BODY = 50000;
 const inbox = (agent) => path.join(dataHome(), 'messages', agent);
 const marks = (agent) => path.join(dataHome(), 'read', agent);
+export const MAX_REPLIES = 6;
+
+// Reserve before publishing. A crash may cost a turn, but cannot grant extra turns.
+// All branches compete for the same slots, including replies from other processes.
+function reserveReply(msg) {
+  const parent = readJson(path.join(inbox(msg.from), `${msg.reply_to}.json`));
+  if (parent?.id !== msg.reply_to || parent.to !== msg.from) {
+    throw new UserError('reply_to must identify a message in your inbox');
+  }
+  msg.project ??= parent.project;
+  // Older messages have no thread metadata. Start counting at that message.
+  const root = parent.thread_id ?? parent.id;
+  if (!MSG_ID.test(root)) throw new UserError('invalid discussion id');
+  const key = createHash('sha256').update(JSON.stringify([
+    msg.from, msg.to, msg.body.trim().replace(/\s+/g, ' '),
+  ])).digest('hex');
+  const state = update(path.join(dataHome(), 'discussions', root), (previous) => {
+    const keys = previous ? previous.keys : [];
+    if (!Array.isArray(keys)) throw new UserError('damaged discussion ledger');
+    if (keys.length >= MAX_REPLIES || keys.includes(key)) {
+      const reason = keys.length >= MAX_REPLIES ? 'reply limit reached' : 'duplicate reply';
+      throw new UserError(`Discussion stopped: ${reason}. Do not retry or start another thread. Summarize unresolved points for the user.`);
+    }
+    return { keys: [...keys, key] };
+  });
+  msg.thread_id = root;
+  msg.reply_number = state.keys.length;
+}
 
 export function sendMessage(from, { to, body, project, kind = 'message', reply_to }) {
   checkAgent(from, 'sender');
@@ -17,8 +47,9 @@ export function sendMessage(from, { to, body, project, kind = 'message', reply_t
   if (!['message', 'task'].includes(kind)) throw new UserError('kind must be message or task');
   if (typeof body !== 'string' || !body.trim()) throw new UserError('body is empty');
   if (body.length > MAX_BODY) throw new UserError(`body is over ${MAX_BODY} characters; put it in a file in the repo and send the path`);
-  if (reply_to && !MSG_ID.test(reply_to)) throw new UserError('reply_to must be a message id');
+  if (reply_to != null && !MSG_ID.test(reply_to)) throw new UserError('reply_to must be a message id');
   const msg = { id: newId(), from, to, kind, project: cleanPath(project), reply_to: reply_to || null, sent_at: new Date().toISOString(), body };
+  if (reply_to) reserveReply(msg);
   writeAtomic(path.join(inbox(to), `${msg.id}.json`), JSON.stringify(msg, null, 2));
   return msg;
 }

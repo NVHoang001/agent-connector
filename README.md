@@ -14,6 +14,8 @@ Ba agent dùng chung một repo mà không sửa đè nhau. Ví dụ với repo 
 
 Agent chưa tự gọi nhau: người dùng vẫn phải mở từng agent và ra lệnh ở bước 3 và 4.
 
+**Kiểm chứng theo từng repo.** Trong file luật của dự án, ghi khi nào cần kiểm chéo, ai kiểm, lệnh cần chạy, bằng chứng phải nộp và điều kiện đạt. Ví dụ repo thư viện có thể yêu cầu test API, còn repo giao diện yêu cầu kiểm tra ở hai kích thước màn hình. Trạng thái `review` chỉ đánh dấu chờ quyết định. Quyền đóng việc của người điều phối vẫn giữ nguyên. Hết lượt trao đổi mà thiếu bằng chứng thì báo người dùng và giữ việc mở.
+
 **Cùng hiểu repo:** đầu mỗi lượt, hook báo cho agent những gì nó chưa biết: file luật mà công cụ của nó không tự nạp, ai điều phối, agent nào vừa sửa trong cùng thư mục, có tin mới không. Tool `get_workspace` cho xem cả bức tranh.
 
 | Công cụ tự nạp | `CLAUDE.md` | `AGENTS.md` | `GEMINI.md` |
@@ -54,6 +56,13 @@ Ví dụ: Claude tạo việc "Thêm nút xuất Excel" cho Codex. Codex nhận 
 - **Muốn nhả file sớm:** mở agent đang giữ và bảo "nhả file đi". Agent khác không nhả hộ được.
 - Agent không giữ file thì không ai bị chặn. Dùng một agent trong repo thì mọi thứ như cũ.
 
+## Giới hạn thảo luận
+
+- Khi phản hồi hoặc chuyển câu hỏi cho agent thứ ba, dùng `send_message` với `reply_to` là ID tin đã nhận. Nếu bỏ trống `project`, phản hồi kế thừa dự án của tin đó.
+- Một tin mở đầu có tối đa **6 phản hồi tổng cộng**, tính cả các nhánh song song. Dừng sớm khi đã đủ bằng chứng. Connector từ chối gửi lại cùng nội dung từ cùng người gửi đến cùng người nhận trong luồng đó, kể cả khi chỉ thay khoảng trắng.
+- Khi bị chặn, dừng trao đổi, tổng hợp điểm thống nhất, bất đồng và bằng chứng còn thiếu. Không mở luồng mới để tiếp tục cùng câu hỏi.
+- Số lượt được lưu trong `~/.agent-connector/discussions/` bằng ledger, chỉ ghi mã băm để nhận biết phản hồi trùng. Khởi động lại vẫn giữ số lượt. Nếu ghi tin thất bại sau khi giữ lượt, lượt đó vẫn bị tính. Với tin cũ chưa có thông tin luồng, giới hạn bắt đầu từ tin được trả lời.
+
 ## Tự báo tin mới
 
 `src/hook.mjs` chạy khi người dùng gửi một câu mới. Nếu có tin chưa đọc về repo đang mở, agent được báo số tin, ai gửi và có mấy việc được giao. Hook không đưa nội dung tin vào và không đánh dấu đã đọc, nên lượt nào cũng báo lại cho tới khi agent đọc. Hook lỗi thì im lặng, không chặn câu của người dùng.
@@ -80,6 +89,7 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 
 ## Giới hạn
 
+- Giới hạn 6 lượt áp dụng cho chuỗi `reply_to`. Tin gốc mới, thông báo trạng thái task và lệnh gọi model trực tiếp ngoài connector không dùng bộ đếm này. Chưa có giới hạn số token hay chi phí API. Mở lại phiên của cả ba agent để dùng cùng phiên bản server.
 - Tin nhắn không tự đánh thức agent: agent chỉ được báo khi người dùng gửi câu tiếp theo (nếu đã cài hook), hoặc khi tự gọi `read_messages`.
 - "Đã đọc" tính theo agent, không theo phiên: hai phiên Codex cùng repo thì phiên đọc trước nhận tin.
 - Worktree không tự bị xóa. Sau khi gộp nhánh, xóa bằng `git worktree remove <thư mục>`.
