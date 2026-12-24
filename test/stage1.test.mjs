@@ -27,8 +27,19 @@ test('list_sessions sees all three tools, filters by project, hides internals', 
   assert.equal(by[ids.ag].title, 'Tên phiên AG');
   assert.equal(by[ids.agNoText].readable, false);
   assert.equal(by[ids.codexSub], undefined);
+  assert.equal(by[ids.codexSubZst], undefined);
   const none = JSON.parse((await c.codex.call('list_sessions', { project: path.join(w.root, 'other') })).text);
   assert.equal(none.sessions.length, 0);
+});
+
+test('internal Codex sessions cannot be read by id in either format', async () => {
+  for (const id of [ids.codexSub, ids.codexSubZst]) {
+    for (const agent of ['codex', undefined]) {
+      const result = await c.claude.call('read_session', { id, agent });
+      assert.ok(result.isError);
+      assert.doesNotMatch(result.text, /INTERNAL/);
+    }
+  }
 });
 
 test('read_session returns only what was said', async () => {
@@ -51,7 +62,7 @@ test('read_session pages back without losing a message', async () => {
   process.env.AGENT_CONNECTOR_USER_HOME = w.home;
   const seen = [];
   for (let b; ;) {
-    const r = readSession({ id, max_chars: 500, before: b });
+    const r = await readSession({ id, max_chars: 500, before: b });
     seen.unshift(...r.messages.map((m) => m.index));
     if (r.older_before === null) break;
     b = r.older_before;
@@ -96,4 +107,25 @@ test('session folders are never written to', async () => {
   for (const id of [ids.claude, ids.codex, ids.codexZst, ids.ag]) await fresh.call('read_session', { id });
   await fresh.close();
   assert.deepEqual(snapshot(w.home), before_);
+});
+
+test('plain and compressed session pages preserve UTF-8 across chunk boundaries and skip partial lines', async () => {
+  const fs = await import('node:fs');
+  const zlib = await import('node:zlib');
+  const dir = path.join(w.home, '.codex', 'sessions');
+  const header = JSON.stringify({ type: 'session_meta', payload: { source: 'exec', cwd: w.repo } }) + '\n';
+  const message = text => JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text }] } });
+  const prefix = header + message('A').split('A"')[0];
+  const text = 'x'.repeat(262143 - Buffer.byteLength(prefix)) + '🌿';
+  const raw = header + message(text) + '\n' + message('Việt Nam') + '\n' + '{"incomplete":';
+  for (const zipped of [false, true]) {
+    const id = zipped ? '99999999-9999-4999-8999-999999999999' : 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const file = path.join(dir, 'rollout-test-' + id + '.jsonl' + (zipped ? '.zst' : ''));
+    fs.writeFileSync(file, zipped ? zlib.zstdCompressSync(raw) : raw);
+    const result = await c.codex.call('read_session', { agent: 'codex', id, max_chars: 500 });
+    assert.match(result.text, /1 of 2 messages.*before=1/);
+    assert.match(result.text, /Việt Nam/);
+    const first = await c.codex.call('read_session', { agent: 'codex', id, max_chars: 500, before: 1 });
+    assert.ok(first.text.includes('[cut: ' + (text.length - 500) + ' more characters]'));
+  }
 });

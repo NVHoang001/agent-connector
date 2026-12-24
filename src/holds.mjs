@@ -30,7 +30,7 @@ function pathsIn(project, paths) {
 }
 
 /** All paths or none. Holding again what you already hold renews it, with its task and note unless new ones are given. */
-export function holdFiles(me, { project, paths, task, note }) {
+export function holdFiles(me, { project, paths, task, note, claim }) {
   const full = pathsIn(project, paths);
   if (note?.length > MAX_NOTE) throw new UserError(`note is over ${MAX_NOTE} characters`);
   let mine;
@@ -41,7 +41,7 @@ export function holdFiles(me, { project, paths, task, note }) {
     const until = new Date(Date.now() + HOURS * 3600000).toISOString();
     mine = full.map((p) => {
       const old = now.find((h) => h.by === me && samePath(p, h.path));
-      return { path: p, by: me, task: task || old?.task || null, note: note || old?.note || null, until };
+      return { path: p, by: me, task: task || old?.task || null, note: note || old?.note || null, until, claim: task ? claim : old?.claim };
     });
     return { holds: [...now.filter((h) => h.by !== me || !full.some((p) => samePath(p, h.path))), ...mine] };
   });
@@ -60,7 +60,7 @@ export function releaseFiles(me, { project, paths }) {
   return gone;
 }
 
-export const releaseTask = (task, by) => release((h) => h.task === task && h.by === by);
+export const releaseTask = (task, by, claim) => release((h) => h.task === task && h.by === by && (!claim || h.claim === claim));
 
 function release(matches) {
   let gone;

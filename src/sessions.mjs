@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
+import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import { AGENTS, UserError, checkAgent, cleanPath, dataHome, isInside, listDir, readJson, userHome, writeAtomic } from './common.mjs';
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const HEAD = 256 * 1024;
 const TAIL = 64 * 1024;
+const READ_SIZE = 64 * 1024;
 
 const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
 const mtime = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
@@ -39,19 +41,40 @@ function edges(file) {
   } finally { fs.closeSync(fd); }
 }
 
-/** Every parsed record of a JSONL file. A half-written last line is skipped. */
-function records(file) {
-  let buf = fs.readFileSync(file);
-  if (file.endsWith('.zst')) buf = zlib.zstdDecompressSync(buf);
-  const out = [];
-  for (let start = 0; start < buf.length;) {
-    let end = buf.indexOf(10, start);
-    if (end < 0) end = buf.length;
-    const o = parse(buf.toString('utf8', start, end));
-    if (o) out.push(o);
-    start = end + 1;
-  }
-  return out;
+function* chunks(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(READ_SIZE);
+    let remaining = fs.fstatSync(fd).size;
+    while (remaining > 0) {
+      const n = fs.readSync(fd, buf, 0, Math.min(buf.length, remaining), null);
+      if (!n) break;
+      remaining -= n;
+      yield buf.subarray(0, n);
+    }
+  } finally { fs.closeSync(fd); }
+}
+
+/** Drop each record as soon as its adapter has seen it, including large tool results. */
+function recordReader(accept) {
+  const decoder = new StringDecoder('utf8');
+  let partial = '';
+  return chunk => {
+    const text = chunk ? decoder.write(chunk) : decoder.end() + '\n';
+    let start = 0;
+    for (let end; (end = text.indexOf('\n', start)) !== -1; start = end + 1) {
+      const obj = parse(partial + text.slice(start, end));
+      partial = '';
+      if (obj) accept(obj);
+    }
+    partial += text.slice(start);
+  };
+}
+
+function records(file, accept) {
+  const feed = recordReader(accept);
+  for (const chunk of chunks(file)) feed(chunk);
+  feed();
 }
 
 // ---------------------------------------------------------------- Claude Code
@@ -84,12 +107,14 @@ const claude = {
     const named = (o) => o.customTitle || o.aiTitle;
     return { project: cwd, title: last(tail, named) || last(head, named) || first?.text };
   },
-  messages: ({ file }) => records(file).map(claudeText).filter(Boolean),
+  messages: ({ file }, accept) => records(file, o => accept(claudeText(o))),
 };
 
 // ---------------------------------------------------------------------- Codex
 
 const CODEX_INJECTED = /^\s*(# AGENTS\.md instructions|<(environment_context|user_instructions|INSTRUCTIONS|permissions|turn_aborted|skill|subagent_notification)\b)/;
+
+const publicCodex = meta => !!meta && (meta.source === null || typeof meta.source !== 'object');
 
 function codexText(o) {
   const p = o.payload;
@@ -113,16 +138,33 @@ const codex = {
   describe({ file }) {
     let recs;
     if (file.endsWith('.zst')) {
-      const buf = fs.readFileSync(file);
+      const fd = fs.openSync(file, 'r');
+      const buf = Buffer.alloc(65536);
       let out;
-      try { // the first 64 KB is enough for the header and the first prompt
-        out = zlib.zstdDecompressSync(buf.subarray(0, 65536), { finishFlush: zlib.constants.ZSTD_e_continue });
-      } catch { out = zlib.zstdDecompressSync(buf); }
+      try {
+        // Even a short compressed prefix can expand to hundreds of MiB.
+        let n = fs.readSync(fd, buf);
+        let low = 0, high = n + 1;
+        while (high - low > 1) {
+          try {
+            out = zlib.zstdDecompressSync(buf.subarray(0, n), {
+              finishFlush: zlib.constants.ZSTD_e_continue, maxOutputLength: 4 * HEAD,
+            });
+            if (out.length >= HEAD || n === high - 1) break;
+            low = n;
+          } catch (e) {
+            if (e.code !== 'ERR_BUFFER_TOO_LARGE') throw e;
+            high = n;
+          }
+          n = Math.floor((low + high) / 2);
+        }
+      } finally { fs.closeSync(fd); }
+      if (!out) return null;
       recs = out.toString('utf8').split('\n').map(parse).filter(Boolean);
     } else recs = edges(file).head;
     const meta = recs.find((o) => o.type === 'session_meta')?.payload;
     // Sub-agents (such as the approval reviewer) are Codex internals, not the user's sessions.
-    if (!meta || (typeof meta.source === 'object' && meta.source !== null)) return null;
+    if (!publicCodex(meta)) return null;
     return { project: meta.cwd, title: recs.map(codexText).find((m) => m?.role === 'user')?.text };
   },
   title(f, d) { return this.titles().get(f.id) || d.title; },
@@ -130,11 +172,30 @@ const codex = {
     const file = path.join(userHome(), '.codex', 'session_index.jsonl');
     const at = mtime(file);
     if (this.cache?.at !== at) {
-      this.cache = { at, map: new Map(at ? records(file).map((o) => [o.id, o.thread_name]) : []) };
+      const map = new Map();
+      if (at) records(file, o => map.set(o.id, o.thread_name));
+      this.cache = { at, map };
     }
     return this.cache.map;
   },
-  messages: ({ file }) => records(file).map(codexText).filter(Boolean),
+  async messages({ file }, accept) {
+    let visible = false;
+    const consume = o => {
+      if (o.type === 'session_meta') {
+        if (!publicCodex(o.payload)) throw new UserError('No readable Codex session found.');
+        visible = true;
+      }
+      if (visible) accept(codexText(o));
+    };
+    if (file.endsWith('.zst')) {
+      const feed = recordReader(consume);
+      await pipeline(fs.createReadStream(file), zlib.createZstdDecompress({ chunkSize: READ_SIZE }), async stream => {
+        for await (const chunk of stream) feed(chunk);
+        feed();
+      });
+    } else records(file, consume);
+    if (!visible) throw new UserError('No readable Codex session found.');
+  },
 };
 
 // ---------------------------------------------------------------- Antigravity
@@ -209,9 +270,9 @@ const antigravity = {
     if (row?.title || !file) return { project: row?.project, title: row?.title };
     return { project: row?.project, title: edges(file).head.map(antigravityText).find((m) => m?.role === 'user')?.text };
   },
-  messages({ file }) {
+  messages({ file }, accept) {
     if (!file) throw new UserError('Antigravity saved no readable transcript for this session; only its title is available.');
-    return records(file).map(antigravityText).filter(Boolean);
+    records(file, o => accept(antigravityText(o)));
   },
 };
 
@@ -220,7 +281,7 @@ const SOURCES = { claude, codex, antigravity };
 // Titles and projects of files that have not changed, kept on disk so that a new
 // server does not reopen every session. Losing or corrupting it only costs time.
 let described;
-const describedFile = () => path.join(dataHome(), 'cache', 'sessions-v1.json');
+const describedFile = () => path.join(dataHome(), 'cache', 'sessions-v2.json');
 
 function describe(name, f) {
   if (name === 'antigravity') return SOURCES[name].describe(f);
@@ -280,34 +341,32 @@ export function listSessions({ project, agent, limit = 20 } = {}) {
   return { sessions: sessions.slice(0, limit), warnings };
 }
 
-export function readSession({ id, agent, max_chars = 20000, before } = {}) {
+export async function readSession({ id, agent, max_chars = 20000, before } = {}) {
   if (!ID.test(id || '')) throw new UserError('id must be a full session id from list_sessions');
   if (agent) checkAgent(agent);
   const budget = Math.min(Math.max(Math.trunc(max_chars) || 20000, 500), 100000);
   for (const name of agent ? [agent] : AGENTS) {
     const entry = SOURCES[name].files().find((f) => f.id.toLowerCase() === id.toLowerCase());
     if (!entry) continue;
-    const all = SOURCES[name].messages(entry);
-    const end = Math.min(Math.max(before ?? all.length, 0), all.length);
-    const picked = [];
-    let used = 0;
-    let i = end;
-    while (i > 0) {
-      const m = all[i - 1];
-      const room = budget - used;
-      if (m.text.length > room) {
-        // A message longer than the whole budget is cut; otherwise it waits for the next page.
-        if (!picked.length) {
-          picked.unshift({ index: i - 1, ...m, text: `${m.text.slice(0, room)}\n[cut: ${m.text.length - room} more characters]` });
-          i--;
-        }
-        break;
+    const end = Math.max(0, Math.trunc(before ?? Infinity));
+    let picked = [], used = 0, total = 0, start = 0;
+    await SOURCES[name].messages(entry, m => {
+      if (!m) return;
+      const index = total++;
+      if (index >= end) return;
+      // Only the newest contiguous suffix fitting this page can reach the caller.
+      while (start < picked.length && used + m.text.length > budget) {
+        used -= picked[start].text.length;
+        picked[start++] = null;
       }
-      picked.unshift({ index: i - 1, ...m });
-      used += m.text.length;
-      i--;
-    }
-    return { agent: name, id: entry.id, total: all.length, messages: picked, older_before: i > 0 ? i : null };
+      if (start >= 1024) { picked = picked.slice(start); start = 0; }
+      const text = m.text.length > budget
+        ? `${m.text.slice(0, budget)}\n[cut: ${m.text.length - budget} more characters]` : m.text;
+      picked.push({ index, ...m, text });
+      used += text.length;
+    });
+    const messages = picked.slice(start);
+    return { agent: name, id: entry.id, total, messages, older_before: messages[0]?.index || null };
   }
   throw new UserError(`No session ${id} found`);
 }

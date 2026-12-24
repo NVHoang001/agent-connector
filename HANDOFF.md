@@ -22,12 +22,16 @@ Phần giới hạn thảo luận nằm trên nhánh local `feature/bounded-agen
 | 2. Hook báo tin mới | Xong |
 | 3. Bảng việc, giữ file | Xong |
 | Không gian chung: người điều phối, worktree theo việc, nhắc luật repo | Xong. Gồm phần worktree của chặng 4 và vai điều phối của chặng 5 |
+| 3.5A | Đã kiểm tra thu hồi khi commit, trả về waiting khi tạo worktree lỗi, bàn giao việc dở, ẩn phiên Codex nội bộ |
+| 3.5B | Đã đọc theo khối, giới hạn phần tin giữ trong RAM, thêm tùy chọn bỏ qua phiên. Còn đo bảng việc và hộp thư tích lũy lâu ngày |
+| 3.5C | Có workspace_health, cảnh báo worktree còn lại và phục hồi qua update_task. Chưa có thống kê dung lượng hay dọn cache |
+| 3.5D | Đã thử Git merge và abort trong repo giả. Còn kiểm thử trên app desktop |
 | 4. Tự gọi agent chạy ngầm | Có CLI hỏi ý kiến từng lượt. Chưa tự chạy task sửa code |
 | 5. Quy trình đội, trang web theo dõi | Chưa làm |
 
 ## Việc tiếp theo
 
-**1. Thử trên app.** Người dùng hỏi dùng được trên app không. Đã trả lời: theo thiết kế là được, nhưng chưa có bằng chứng cho app Codex và app Antigravity. Người dùng chưa báo kết quả. Cách thử, sau khi tắt hẳn và mở lại app:
+**1. Thử trên app.** Codex đã gọi được get_workspace, list_sessions và read_session của Claude trước đợt thay đổi này. Mở phiên mới ở cả ba app để nạp server mới. Kiểm tra workspace_health và các hook trong repo thử. Chỉ dùng model giá thấp khi thử thật. Chưa xác nhận giá thấp cho Antigravity.
 
 - *Tool:* ở mỗi app, trong một repo git, bảo "Dùng agent-connector gọi get_workspace cho repo này". Đạt khi hiện người điều phối và danh sách việc.
 - *Hook báo tin:* cho một agent gửi tin về repo đó, sang app kia chỉ hỏi "1 cộng 1 bằng mấy?". Đạt khi nó tự nhắc có tin.
@@ -47,7 +51,7 @@ Phần giới hạn thảo luận nằm trên nhánh local `feature/bounded-agen
 
 Đã có giới hạn 6 phản hồi cho mỗi luồng hộp thư. CLI `src/discuss.mjs` dùng ledger riêng trong `src/runs.mjs`, giữ lượt và ngân sách trước khi gọi. Xem README và `src/model-policy.mjs` về 8 loại việc, đơn giá và giới hạn. Đã kiểm tra đầu ra thật của Haiku 4.5 và GPT-6 Luna bằng câu ngắn. Khi cần tra giá, model hoặc giới hạn, dùng tài liệu chính chủ. Bộ test dùng tiến trình giả. Tài khoản không có Fable 5.2 nên dùng Opus 5.6 cho Claude khi lập kế hoạch. Antigravity chỉ được hỏi riêng theo quota, không dùng để thử tính năng.
 
-Giữ các nguyên tắc dưới đây khi mở rộng sang thực thi task. Hiện chỉ có hỏi ý kiến, chưa có hàng đợi tự động. Cần xử lý tiến trình giám sát bị tắt đột ngột và lỗi bàn giao trong khi Git commit trước khi giao việc sửa code tự động.
+Giữ các nguyên tắc dưới đây khi mở rộng sang thực thi task. Hiện chỉ có hỏi ý kiến, chưa có hàng đợi tự động. Đã chặn chuyển giao khi Git đang commit qua connector. Cần xử lý tiến trình giám sát bị tắt đột ngột trước khi giao việc sửa code tự động.
 
 1. Chỉ lead khởi tạo lượt chạy từ yêu cầu của người dùng. Mọi nhánh, task phụ, lần thử lại và tin mới trong lượt chạy kế thừa cùng `run_id` do trình gọi cấp. Agent con chỉ trả kết quả. Tin nhắn và cập nhật task không tự kích hoạt model.
 2. Trước khi khởi chạy, đặt chỗ bằng một lần cập nhật ledger chung cho cả lượt chạy. Tối đa 6 lần gọi con, 2 tiến trình con đồng thời, 15 phút tính từ lúc bắt đầu, sâu 1 cấp. Tính cả lần lỗi. Không tự cấp lại ngân sách sau khi khởi động lại. Nếu không đọc được ngân sách thì dừng.
@@ -79,14 +83,15 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 
 | Phần | Kết quả |
 |---|---|
-| `npm test` | 38/38 đạt, khoảng 35 giây, đa số là thời gian chạy git |
+| `npm test` | 64/64 đạt trong khoảng 66 giây ngoài sandbox trên dữ liệu giả. Sandbox Codex chặn hard link của ledger |
+| `node test/bench-sessions.mjs` | Phiên giả 500 MiB đọc và liệt kê thành công. RSS đỉnh tăng khoảng 17 MiB với JSONL và 40 MiB với Zstandard trong một lần đo. Dữ liệu có nhiều dòng tool lặp lại, không đại diện mọi phiên |
 | Đọc session và nhắn tin, 3 CLI | 12/12 |
 | Hook báo tin, 3 CLI, cấu hình thật | Có tin thì tự báo dù câu hỏi không nhắc tới |
 | Hook chặn sửa file, 3 CLI, cấu hình thật | File agent khác giữ bị chặn, file tự do sửa được. Với `agy`, hook không làm mất bước hỏi quyền |
 | Không gian chung, 3 CLI chạy cùng lúc | Ba agent sửa cùng một file ở 3 worktree, commit vào 3 nhánh, `main` không đổi. Repo chỉ có `CLAUDE.md` mà Codex và Antigravity vẫn theo đúng luật. Codex điều phối đã duyệt và đóng việc của Claude |
 | App Claude (tab Code) | Gọi được tool của connector. Chưa thử hook và các tool thêm sau chặng 1 |
-| App Codex, app Antigravity | **Chưa thử** |
-| Gộp các nhánh việc vào nhánh chính | **Chưa thử thật** |
+| App Codex, app Antigravity | Codex đã đọc chéo phiên Claude. Chưa thử hook và phiên bản server mới trên cả hai app |
+| Gộp các nhánh việc vào nhánh chính | Trong repo Git tạm, gộp thành công một nhánh và hủy gộp nhánh xung đột, giữ cả hai nhánh. Không gộp nhánh dự án thật |
 
 **Review độc lập:** chặng 3 và phần không gian chung đã review; chặng 1, 2 chưa review riêng. Lỗi nặng nhất từng có: `commit` gom cả phần người dùng chưa commit ở thư mục chính, khi worktree bị xóa dở hoặc có biến môi trường `GIT_*`. Đã sửa, có test, review lại xác nhận hết. Các sửa đổi sau lần review lại (đường dẫn dài, worktree nằm ngoài repo) mới qua test.
 

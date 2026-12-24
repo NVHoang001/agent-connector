@@ -72,7 +72,12 @@ test('given up work is kept and the next agent continues in it', async () => {
   const { path: folder } = (await workspace('claude')).tasks[0].worktree;
   write(path.join(folder, 'half.txt'), 'x');
   await ok(...move('codex', id, 'waiting', { note: 'dở' }));
-  assert.ok((await ok(...move('claude', id, 'doing'))).includes(folder));
+  write(path.join(repo, 'a.txt'), 'main moved');
+  git(repo, 'commit', '-qam', 'new main');
+  const response = await ok(...move('claude', id, 'doing'));
+  assert.ok(response.includes(folder));
+  assert.match(response, /reused.*1 uncommitted/i);
+  assert.doesNotMatch(response, /started from|new main/);
   assert.ok(fs.existsSync(path.join(folder, 'half.txt')));
   assert.deepEqual((await workspace('claude')).held_files.map((h) => h.by), ['claude']);
 });
@@ -101,7 +106,7 @@ test('a folder that stopped being the worktree is never committed: the main fold
   assert.equal(git(repo, 'log', '--oneline', branch).split('\n').length, 1);
   assert.match(git(repo, 'status', '--porcelain'), /cua-nguoi-dung/);
   await ok(...move('codex', id, 'waiting'));
-  assert.match(await ok(...move('claude', id, 'doing')), /no longer a git worktree/);
+  await no(...move('claude', id, 'doing'), /no longer a git worktree/);
 });
 
 test('inherited git variables do not redirect the commit', async () => {
@@ -133,7 +138,7 @@ test('half-created worktree and unresolved conflicts are refused, left out files
   await no(...move('codex', id, 'review', { commit: 'm' }), /unresolved merge conflicts/);
   await ok(...move('codex', id, 'waiting'));
   fs.rmSync(git(folder, 'rev-parse', '--path-format=absolute', '--git-path', 'agent-connector-ready'));
-  assert.match(await ok(...move('claude', id, 'doing')), /not created completely/);
+  await no(...move('claude', id, 'doing'), /not created completely/);
 });
 
 test('project given as a subfolder or another worktree is the same repo', async () => {
@@ -169,13 +174,22 @@ test('taking a task back while its worktree is being created leaves no hold', as
   assert.deepEqual((await workspace('claude')).held_files, []);
 });
 
-test('no worktree is possible: the task still goes on, with the reason', async () => {
+test('only a non-Git folder can proceed without a worktree', async () => {
   const plain = await create('claude', { project: w.repo });
   assert.match(await ok(...move('claude', plain, 'doing')), /no worktree: hold the files/);
   const empty = path.join(w.root, `empty${n}`);
   fs.mkdirSync(empty); git(empty, 'init', '-q');
   const id = await create('claude', { project: empty });
-  assert.match(await ok(...move('claude', id, 'doing')), /no worktree.*git worktree failed/s);
+  const failed = await c.claude.call('update_task', { id, status: 'doing' });
+  assert.ok(failed.isError);
+  assert.match(failed.text, /git worktree failed/);
+  assert.doesNotMatch(failed.text, /hold_files/);
+  const board = await workspace('claude', empty);
+  assert.equal(board.tasks[0].status, 'waiting');
+  assert.equal(board.tasks[0].owner, null);
+  assert.deepEqual(board.held_files, []);
+  git(empty, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '--allow-empty', '-qm', 'initial');
+  assert.match(await ok(...move('claude', id, 'doing')), /Work only/);
 });
 
 test('coordinator: chosen per repo, also seen from a worktree, decides on finished work', async () => {
@@ -223,4 +237,118 @@ test('hook warns about another agent in the same folder, not about one in a work
   const mark = path.join(w.data, 'edits/codex');
   for (const f of fs.readdirSync(mark)) write(path.join(mark, f), JSON.stringify({ at: new Date(Date.now() - 16 * 60000).toISOString() }));
   assert.equal(hook('claude', {}), '');
+});
+
+test('coordinator cannot reassign during commit and failed Git releases the reservation', async () => {
+  await ok('codex', 'set_coordinator', { project: repo, agent: 'codex' });
+  const id = await create('codex');
+  await ok(...move('claude', id, 'doing'));
+  const folder = (await workspace('codex')).tasks[0].worktree.path;
+  write(path.join(folder, 'a.txt'), 'changed');
+  const hookFile = path.join(repo, '.git/hooks/pre-commit');
+  write(hookFile, '#!/bin/sh\ntouch .entered\nfor i in 1 2 3 4 5 6 7 8; do test -e .release && exit 1; sleep 1; done\nexit 1\n');
+  fs.chmodSync(hookFile, 0o755);
+  const moving = c.claude.call('update_task', { id, status: 'review', commit: 'deliberate failure' });
+  let during;
+  try {
+    for (let i = 0; i < 100 && !fs.existsSync(path.join(folder, '.entered')); i++) await new Promise(r => setTimeout(r, 50));
+    assert.ok(fs.existsSync(path.join(folder, '.entered')));
+    during = await c.codex.call('update_task', { id, status: 'waiting' });
+  } finally {
+    write(path.join(folder, '.release'), '');
+    assert.ok((await moving).isError);
+  }
+  assert.ok(during.isError);
+  assert.match(during.text, /in progress/);
+  const task = (await workspace('codex')).tasks[0];
+  assert.equal(task.owner, 'claude');
+  assert.equal(task.committing, undefined);
+  await ok(...move('codex', id, 'waiting'));
+  assert.equal(git(repo, 'log', '-1', '--format=%s'), 'init');
+});
+
+test('review records the worktree HEAD and warns about uncommitted changes', async () => {
+  const id = await create('claude');
+  await ok(...move('codex', id, 'doing'));
+  const folder = (await workspace('claude')).tasks[0].worktree.path;
+  write(path.join(folder, 'pending'), 'not committed');
+  const response = await ok(...move('codex', id, 'review'));
+  assert.match(response, /1 uncommitted/);
+  const review = (await workspace('claude')).tasks[0].review;
+  assert.equal(review.head, git(folder, 'rev-parse', 'HEAD'));
+  assert.equal(review.uncommitted, 1);
+  assert.match(await ok('claude', 'read_messages', { project: repo }), /1 uncommitted/);
+});
+
+test('expired reservation requires a dead process, a recovery note and no Git locks', async () => {
+  const { update } = await import('../src/ledger.mjs');
+  const id = await create('claude');
+  await ok(...move('claude', id, 'doing'));
+  const folder = (await workspace('codex')).tasks[0].worktree.path;
+  const lock = git(folder, 'rev-parse', '--path-format=absolute', '--git-path', 'index.lock');
+  const mark = pid => update(path.join(w.data, 'tasks', id), t => ({ ...t, committing: { token: 'stale', pid, until: 1 } }));
+  const recovery = move('claude', id, 'waiting', { note: 'inspected worktree' });
+  mark(process.pid);
+  await no(...recovery, /in progress/);
+  const exited = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+  assert.equal(exited.status, 0);
+  mark(exited.pid);
+  await no(...move('claude', id, 'waiting'), /in progress/);
+  write(lock, '');
+  await no(...recovery, /Git lock/);
+  fs.unlinkSync(lock);
+  await ok(...recovery);
+  assert.equal((await workspace('codex')).tasks[0].status, 'waiting');
+});
+
+test('health check is read-only, catches review drift and needs no session scan', async () => {
+  const id = await create('claude');
+  await ok(...move('codex', id, 'doing'));
+  await ok(...move('codex', id, 'review'));
+  const quick = JSON.parse((await ok('claude', 'get_workspace', { project: repo, include_sessions: false })).split('\n').slice(1).join('\n'));
+  assert.ok(!Object.hasOwn(quick, 'recent_sessions'));
+  const folder = quick.tasks[0].worktree.path;
+  const health = async deep => JSON.parse(await ok('claude', 'workspace_health', { project: repo, deep }));
+  assert.equal((await health(false)).git_checked, 0);
+  assert.equal((await health(true)).status, 'ok');
+  git(folder, 'commit', '-qm', 'later', '--allow-empty');
+  write(path.join(folder, 'pending.txt'), 'keep me');
+  await ok('codex', 'release_files', { project: repo });
+  const before = await workspace('claude');
+  const report = await health(true);
+  assert.equal(report.status, 'attention');
+  const reasons = report.issues.map(i => i.reason).join(' ');
+  assert.match(reasons, /hold is missing/);
+  assert.match(reasons, /HEAD is missing or changed/);
+  assert.match(reasons, /uncommitted work/);
+  assert.deepEqual((await workspace('claude')).tasks, before.tasks);
+  assert.equal(fs.readFileSync(path.join(folder, 'pending.txt'), 'utf8'), 'keep me');
+  const orphan = path.join(repo, '.worktrees', '20261224000000000-ffffffff');
+  fs.mkdirSync(orphan);
+  assert.match(JSON.stringify(await health(false)), /without a readable task/);
+  assert.ok(fs.existsSync(orphan));
+});
+
+test('scratch integration: clean merge, conflicting worktree, abort preserves both branches', async () => {
+  const first = await create('codex'), second = await create('codex');
+  await Promise.all([ok(...move('claude', first, 'doing')), ok(...move('antigravity', second, 'doing'))]);
+  const { tasks } = await workspace('codex');
+  const work = id => tasks.find(t => t.id === id).worktree;
+  for (const [id, owner] of [[first, 'claude'], [second, 'antigravity']]) {
+    write(path.join(work(id).path, 'a.txt'), owner + '\n');
+    await ok(...move(owner, id, 'review', { commit: owner }));
+  }
+  assert.equal(git(repo, 'show', 'HEAD:a.txt'), 'hai');
+  // Only the disposable test fixture performs integration. The connector never merges.
+  git(repo, 'merge', '--no-ff', '-m', 'scratch integration', work(first).branch);
+  const accepted = git(repo, 'rev-parse', 'HEAD');
+  assert.equal(git(repo, 'show', 'HEAD:a.txt'), 'claude');
+  assert.throws(() => git(repo, 'merge', '--no-ff', '-m', 'scratch conflict', work(second).branch));
+  assert.match(git(repo, 'status', '--porcelain'), /UU a.txt/);
+  git(repo, 'merge', '--abort');
+  assert.equal(git(repo, 'rev-parse', 'HEAD'), accepted);
+  assert.equal(git(repo, 'status', '--porcelain'), '');
+  for (const [id, owner] of [[first, 'claude'], [second, 'antigravity']]) {
+    assert.equal(git(repo, 'show', work(id).branch + ':a.txt'), owner);
+  }
 });

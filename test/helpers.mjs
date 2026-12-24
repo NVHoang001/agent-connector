@@ -14,6 +14,7 @@ export const ids = {
   codex: '22222222-2222-7222-8222-222222222222',
   codexZst: '33333333-3333-7333-8333-333333333333',
   codexSub: '44444444-4444-7444-8444-444444444444',
+  codexSubZst: '88888888-8888-4888-8888-888888888888',
   ag: '55555555-5555-4555-8555-555555555555',
   agNoText: '66666666-6666-4666-8666-666666666666',
 };
@@ -57,6 +58,7 @@ export function makeWorld() {
   put(`${cx}${ids.codex}.jsonl`, rollout(ids.codex, 'exec', 'chào Codex'));
   put(`${cx}${ids.codexZst}.jsonl.zst`, zlib.zstdCompressSync(rollout(ids.codexZst, 'exec', 'phiên nén')));
   put(`${cx}${ids.codexSub}.jsonl`, rollout(ids.codexSub, { subagent: 'review' }, 'INTERNAL'));
+  put(`${cx}${ids.codexSubZst}.jsonl.zst`, zlib.zstdCompressSync(rollout(ids.codexSubZst, { subagent: 'review' }, 'INTERNAL')));
   put(path.join(home, '.codex/session_index.jsonl'), jsonl([{ id: ids.codex, thread_name: 'Tên phiên Codex' }]));
 
   const ag = path.join(home, '.gemini/antigravity');

@@ -26,11 +26,12 @@ Việc triển khai task vẫn do người dùng khởi động ở bước 3 v�
 
 Cách chắc nhất: để luật trong `AGENTS.md`, còn `CLAUDE.md` chỉ có một dòng `@AGENTS.md`. Repo chưa làm vậy thì hook nhắc agent tự mở file luật.
 
-## 11 tool
+## 12 tool
 
 | Tool | Việc |
 |---|---|
-| `get_workspace` | Tình hình chung của một repo: người điều phối, file luật, việc, file đang giữ, phiên gần đây |
+| `get_workspace` | Người điều phối, file luật, việc, file đang giữ, phiên gần đây. Đặt `include_sessions: false` để bỏ qua bước dò phiên |
+| `workspace_health` | Kiểm tra task và worktree theo yêu cầu. Thêm `deep: true` để so sánh Git với bản bàn giao |
 | `set_coordinator` | Ghi lại agent mà người dùng chọn làm điều phối cho repo |
 | `list_sessions` | Liệt kê session gần đây của cả 3, lọc theo `project`, `agent` |
 | `read_session` | Đọc lời người dùng và câu trả lời của agent. Mặc định 20.000 ký tự mới nhất, lật về trước bằng `before` |
@@ -52,9 +53,17 @@ Ví dụ: Claude tạo việc "Thêm nút xuất Excel" cho Codex. Codex nhận 
 - **Người điều phối:** repo nào có thì chỉ agent đó được đóng việc, trả việc và gỡ việc bị kẹt. Repo không có thì agent nào cũng review được.
 - **Worktree** nằm ở `<repo>/.worktrees/<mã việc>`, nhánh `task/<mã việc>`, bắt đầu từ commit cuối. Phần chưa commit ở thư mục chính không có trong đó, agent sẽ được báo.
 - **Một việc chỉ một agent nhận được**, kể cả khi hai agent bấm cùng lúc.
+- Nếu tạo hoặc giữ worktree thất bại, task trở lại `waiting` nếu vẫn thuộc lượt nhận đó. Không sửa thư mục chính để làm thay. Thư mục ngoài Git vẫn dùng được `hold_files`.
+- Khi nhận lại worktree cũ, kiểm tra HEAD, diff và file chưa được Git theo dõi. Lệnh commit có thể gom cả phần người trước để lại. Bàn giao `review` ghi HEAD và số thay đổi chưa commit vào lịch sử nếu có worktree.
 - **Giữ file kéo dài tối đa 4 giờ**, giữ lại lần nữa để gia hạn. File cũng được nhả khi việc gắn với nó xong hoặc bị bỏ.
 - **Muốn nhả file sớm:** mở agent đang giữ và bảo "nhả file đi". Agent khác không nhả hộ được.
 - Agent không giữ file thì không ai bị chặn. Dùng một agent trong repo thì mọi thứ như cũ.
+
+## Kiểm tra và phục hồi
+
+Gọi `workspace_health` với `project` là đường dẫn tuyệt đối. Kiểm tra nhanh đọc bảng việc, file đang giữ và sự tồn tại của thư mục. Kiểm tra sâu gọi Git để phát hiện nhánh sai, worktree tạo dở, HEAD đổi sau bàn giao và phần chưa commit cần xem lại. Không quét session, không sửa task và không tự dọn thư mục. `retained_done_worktrees` liệt kê thư mục còn lại sau khi đóng việc. Phải kiểm tra việc gộp nhánh và dữ liệu chưa lưu trước khi dọn.
+
+Trong khi connector đang commit hoặc ghi nhận bản bàn giao, các yêu cầu đổi trạng thái khác bị từ chối. Nếu tiến trình chết giữa chừng, kiểm tra Git và phần đã stage trước. Sau 15 phút, chủ task hoặc điều phối viên có thể dùng `update_task` với `status: waiting` và `note` ghi kết quả kiểm tra. Connector yêu cầu PID cũ đã ngừng, đúng worktree và không thấy khóa index, HEAD hoặc nhánh. Không tự xóa khóa Git. Nếu tiến trình chết ở bước tạo worktree (`preparing`), kiểm tra thư mục rồi trả task về `waiting` trước khi thử lại.
 
 ## Giới hạn thảo luận
 
@@ -134,6 +143,8 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 - Người dùng chọn điều phối, nhưng connector không kiểm được lệnh đó có thật do người dùng ra không.
 - Giữ file chỉ chặn công cụ sửa file. Sửa bằng lệnh shell, script hay tự tay thì không bị chặn.
 - Giữ file cũng tính theo agent: hai phiên Claude không chặn nhau.
+- Khóa commit chỉ điều phối các server connector đã cập nhật. Lệnh Git trực tiếp, tiến trình của hook Git và server phiên bản cũ vẫn có thể thay đổi thư mục. Mở lại cả ba agent sau khi nâng cấp. HEAD và số thay đổi không xác nhận nội dung diff chưa commit.
+- Đọc phiên theo khối vẫn phải quét lịch sử để đếm tin. Một dòng JSONL đặc biệt dài có thể dùng nhiều RAM. Chỉ phần đầu của phiên nén được đọc khi liệt kê.
 - Hook hỏng hoặc dữ liệu giữ file bị lỗi thì cho sửa bình thường, không chặn nhầm.
 - Nội dung session được đọc sẽ đi tới nhà cung cấp model của agent đang đọc.
 - Định dạng session là nội bộ của từng tool, có thể đổi khi tool cập nhật.
@@ -142,5 +153,7 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 ## Test và gỡ
 
 `npm test` chạy trên dữ liệu giả, không đụng session thật.
+
+`node test/bench-sessions.mjs` đo đọc và liệt kê phiên giả 100 và 500 MiB ở cả hai định dạng, lần lượt từng tệp. Cần khoảng 500 MiB trống trong thư mục tạm.
 
 Gỡ: `claude mcp remove -s user agent-connector`, `codex mcp remove agent-connector`, `agy mcp remove agent-connector`. Nếu đã cài hook, xóa thêm mục gọi `hook.mjs` trong các file ở bảng trên.

@@ -7,7 +7,7 @@ import { read, update } from './ledger.mjs';
 import { holdFiles, releaseTask } from './holds.mjs';
 import { sendMessage } from './mailbox.mjs';
 import { aboutFolder, coordinatorOf, repoOf } from './workspace.mjs';
-import { commitWorktree, openWorktree } from './worktree.mjs';
+import { checkRecovery, commitWorktree, inspectWorktree, openWorktree } from './worktree.mjs';
 
 export const STATUSES = ['waiting', 'doing', 'review', 'done'];
 const TASK_ID = /^\d{17}-[0-9a-f]{8}$/;
@@ -25,8 +25,10 @@ function text(value, name, max, required) {
 export function createTask(me, a) {
   if (a.for) checkAgent(a.for, 'for');
   const at = new Date().toISOString();
+  const project = repoOf(realPath(needProject(a.project)));
   const task = {
-    id: newId(), title: text(a.title, 'title', 200, true), details: text(a.details, 'details', 40000), project: repoOf(realPath(needProject(a.project))),
+    id: newId(), title: text(a.title, 'title', 200, true), details: text(a.details, 'details', 40000), project,
+    git_required: fs.existsSync(path.join(project, '.git')),
     status: 'waiting', for: a.for || null, owner: null, worktree: null, created_by: me, updated_at: at,
     history: [{ at, by: me, status: 'waiting', note: null }],
   };
@@ -65,50 +67,98 @@ function refusal(t, me, status, lead) {
   }
 }
 
+// A timeout alone is not proof that Git stopped. Only return abandoned work
+// to waiting, after checking the owning process and Git's own locks.
+function recoverable(t, status, note, commit) {
+  const lock = t.committing;
+  if (!lock) return;
+  if (Date.now() >= lock.until && status === 'waiting' && note && !commit) {
+    try { process.kill(lock.pid, 0); } catch (e) {
+      if (e.code === 'ESRCH') {
+        checkRecovery(t.worktree);
+        return lock.token;
+      }
+    }
+  }
+  throw new UserError('Git operation in progress. If the owner process died, inspect Git and return to waiting with a note after 15 minutes.');
+}
+
 export function updateTask(me, { id, status, note, commit }) {
   if (!STATUSES.includes(status)) throw new UserError(`status must be one of: ${STATUSES.join(', ')}`);
   note = text(note, 'note', 10000);
   commit = text(commit, 'commit', 5000);
+  const initial = load(id);
+  const dir = path.join(home(), id);
+  const token = newId();
+  const recovery = recoverable(initial, status, note, commit);
   const check = (t) => {
+    if (t.committing && t.committing.token !== recovery) throw new UserError('Git operation in progress.');
     const no = refusal(t, me, status, coordinatorOf(t.project));
     if (no) throw new UserError(`cannot move this task from ${t.status} to ${status}: ${no}`);
+    if (t.preparing && status !== 'waiting') throw new UserError('Worktree setup in progress.');
+    if (initial.history.length !== t.history.length) throw new UserError('Task changed. Read it again.');
     if (t.status === 'review' && status === 'doing' && !note) throw new UserError('say in note what has to change');
   };
-  let committed = null;
-  if (commit) {
-    const t = load(id);
-    check(t);
-    if (t.owner !== me || !t.worktree) throw new UserError('commit works only for a task of yours that has a worktree');
-    committed = commitWorktree(t.worktree, commit); // before the move: a failed commit must not look finished
-  }
-  load(id);
-  let before;
-  let task = update(path.join(home(), id), (t) => {
-    check(t);
-    before = t;
-    const at = new Date().toISOString();
-    const owner = status === 'waiting' ? null : t.owner || (status === 'doing' ? me : null);
-    return { ...t, status, owner, updated_at: at, history: [...t.history, { at, by: me, status, note }] };
-  });
-  const { trouble, attempt } = afterwards();
-  const released = before.owner && ['waiting', 'done'].includes(status) ? attempt(() => releaseTask(id, before.owner)) : [];
-  let worktree = null;
-  if (before.status === 'waiting' && status === 'doing') {
-    attempt(() => {
-      const made = openWorktree(task); // may take a while; the coordinator can take the task back meanwhile
-      if (!made) return;
-      const { path: folder, branch } = made;
-      holdFiles(me, { project: task.project, paths: [folder], task: id, note: 'worktree of this task' });
-      const mine = (t) => t.owner === me && t.status === 'doing';
-      task = update(path.join(home(), id), (t) => (mine(t) ? { ...t, worktree: { path: folder, branch } } : undefined));
-      if (mine(task)) { worktree = made; return; }
-      releaseTask(id, me);
-      throw new UserError('the task was taken back while its worktree was being created; do not work on it');
+  let committed = null, review, before, task;
+  const guard = Boolean(commit || (initial.worktree && status === 'review'));
+  if (guard) {
+    update(dir, t => {
+      check(t);
+      if (t.owner !== me || !t.worktree) throw new UserError('commit works only for a task of yours that has a worktree');
+      return { ...t, committing: { token, pid: process.pid, until: Date.now() + 900000 } };
     });
   }
+  try {
+    if (commit) committed = commitWorktree(initial.worktree, commit);
+    if (initial.worktree && status === 'review') review = inspectWorktree(initial.worktree);
+    task = update(dir, t => {
+      if (guard) {
+        if (t.committing?.token !== token) throw new UserError('Git reservation changed. Inspect Git before continuing.');
+      } else check(t);
+      before = t;
+      const at = new Date().toISOString();
+      const owner = status === 'waiting' ? null : t.owner || (status === 'doing' ? me : null);
+      const preparing = t.status === 'waiting' && status === 'doing' ? token : undefined;
+      const claim = preparing || (owner ? t.claim : undefined);
+      return { ...t, status, owner, preparing, claim, committing: undefined, review, updated_at: at,
+        history: [...t.history, { at, by: me, status, note, review }] };
+    });
+  } catch (e) {
+    if (guard) update(dir, t => t.committing?.token === token ? { ...t, committing: undefined } : undefined);
+    throw e;
+  }
+  const { trouble, attempt } = afterwards();
+  const released = before.owner && ['waiting', 'done'].includes(status) ? attempt(() => releaseTask(id, before.owner, before.claim)) : [];
+  let worktree = null;
+  if (task.preparing) {
+    let held = false;
+    try {
+      const made = openWorktree(task); // may take a while; the coordinator can take the task back meanwhile
+      if (made) {
+        if (load(id).preparing !== token) throw new UserError('the task was taken back during worktree setup');
+        holdFiles(me, { project: task.project, paths: [made.path], task: id, note: 'worktree of this task', claim: token });
+        held = true;
+      }
+      task = update(dir, t => {
+        if (t.preparing !== token) throw new UserError('the task was taken back during worktree setup');
+        return { ...t, preparing: undefined, worktree: made ? { path: made.path, branch: made.branch } : null };
+      });
+      worktree = made;
+    } catch (e) {
+      if (held) attempt(() => releaseTask(id, me, token));
+      update(dir, t => {
+        if (t.preparing !== token) return;
+        const at = new Date().toISOString();
+        return { ...t, status: 'waiting', owner: null, preparing: undefined, claim: undefined, updated_at: at,
+          history: [...t.history, { at, by: me, status: 'waiting', note: 'Worktree setup failed.' }] };
+      });
+      throw new UserError(`Worktree setup failed. Do not edit the main folder. Check the task before retrying. ${e.message}`);
+    }
+  }
+  const summary = review ? ` HEAD ${review.head}, ${review.uncommitted} uncommitted change(s).` : '';
   const tell = before.status !== 'waiting' ? [before.owner, before.created_by, coordinatorOf(task.project)] : status === 'done' ? [before.for] : [];
   for (const to of new Set(tell)) {
-    if (to && to !== me) attempt(() => sendMessage(me, { to, project: task.project, body: `Task ${id} (${task.title}): ${before.status} -> ${status}.${note ? `\n${note}` : ''}` }));
+    if (to && to !== me) attempt(() => sendMessage(me, { to, project: task.project, body: `Task ${id} (${task.title}): ${before.status} -> ${status}.${summary}${note ? `\n${note}` : ''}` }));
   }
   return { task, released, trouble, worktree, committed };
 }
@@ -122,7 +172,20 @@ function load(id) {
 /** Throws unless me is working on this task. */
 export function checkWorking(me, id) {
   const t = load(id);
+  if (t.preparing) throw new UserError('Worktree setup in progress.');
   if (t.owner !== me || t.status === 'done') throw new UserError(`task ${id} is ${t.status}${t.owner ? `, owner ${t.owner}` : ''}; take it with update_task before holding files for it`);
+  return t.claim;
+}
+
+// Stream the latest versions so closed tasks and large histories are not kept in RAM.
+export function* taskRecords(onError = e => console.error(e.message)) {
+  for (const d of listDir(home())) {
+    if (!TASK_ID.test(d.name)) continue;
+    try {
+      const t = read(path.join(home(), d.name));
+      if (t) yield t;
+    } catch (e) { onError(e); }
+  }
 }
 
 /** With id: that task in full. Otherwise a summary of each task, last changed first. */
@@ -130,10 +193,10 @@ export function listTasks({ id, project, include_done = false, limit = 30 } = {}
   if (id) return [load(id)];
   const about = project ? aboutFolder(project) : null;
   limit = Math.min(Math.max(Math.trunc(limit) || 30, 1), 100);
-  const all = listDir(home()).filter((d) => TASK_ID.test(d.name)).map((d) => {
-    try { return read(path.join(home(), d.name)); } catch (e) { console.error(e.message); return null; } // one damaged task must not hide the others
-  });
-  return all.filter((t) => t && (include_done || t.status !== 'done') && (!about || about(t.project)))
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, limit)
-    .map(({ details, history, ...t }) => ({ ...t, last_note: history.findLast((h) => h.note)?.note.slice(0, 300) || null }));
+  const all = [];
+  for (const { details, history, ...t } of taskRecords()) {
+    if ((!include_done && t.status === 'done') || (about && !about(t.project))) continue;
+    all.push({ ...t, last_note: history.findLast(h => h.note)?.note.slice(0, 300) || null });
+  }
+  return all.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, limit);
 }
