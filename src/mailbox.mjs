@@ -2,7 +2,8 @@
 // Nothing is ever rewritten, so three servers can use it at once without locks.
 import fs from 'node:fs';
 import path from 'node:path';
-import { UserError, checkAgent, cleanPath, dataHome, isInside, listDir, newId, readJson, writeAtomic } from './common.mjs';
+import { UserError, checkAgent, cleanPath, dataHome, listDir, newId, readJson, writeAtomic } from './common.mjs';
+import { aboutFolder } from './workspace.mjs';
 
 const MSG_ID = /^\d{17}-[0-9a-f]{8}$/;
 const MAX_BODY = 50000;
@@ -25,14 +26,14 @@ export function sendMessage(from, { to, body, project, kind = 'message', reply_t
 /** Oldest first. A message with no project is visible everywhere. */
 export function pending(agent, { project, include_read = false } = {}) {
   checkAgent(agent);
-  const want = project ? cleanPath(project) : null;
+  const about = project ? aboutFolder(project) : null;
   const seen = new Set(listDir(marks(agent)).map((d) => d.name));
   return listDir(inbox(agent))
     .map((d) => d.name.replace(/\.json$/, ''))
     .filter((id) => MSG_ID.test(id) && (include_read || !seen.has(id)))
     .sort()
     .map((id) => readJson(path.join(inbox(agent), `${id}.json`)))
-    .filter((m) => m && (!want || !m.project || isInside(want, m.project) || isInside(m.project, want)));
+    .filter((m) => m && (!about || !m.project || about(m.project)));
 }
 
 export function readMessages(agent, { project, include_read = false, limit = 20 } = {}) {

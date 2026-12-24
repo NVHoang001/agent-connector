@@ -21,9 +21,17 @@ export const ids = {
 const jsonl = (rows) => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
 const put = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data); };
 
+// Outside any git repo: taking a task in a test creates a worktree in the repo around it.
+const tempRoot = () => {
+  const inGit = (p) => fs.existsSync(path.join(p, '.git')) || (path.dirname(p) !== p && inGit(path.dirname(p)));
+  const found = [os.tmpdir(), path.join(process.env.LOCALAPPDATA || '/', 'Temp'), '/tmp'].find((p) => fs.existsSync(p) && !inGit(path.resolve(p)));
+  if (!found) throw new Error('set TEMP to a folder outside any git repo');
+  return found;
+};
+
 /** A fake home folder with one repo and sessions of all three tools. */
 export function makeWorld() {
-  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-connector-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(tempRoot(), 'agent-connector-')));
   const home = path.join(root, 'home');
   const data = path.join(root, 'data');
   const repo = path.join(root, 'repo');
