@@ -81,7 +81,7 @@ export function workspaceHealth({ project, deep = false, storage = false }) {
   }
   const sizes = storage ? {
     repo_worktrees: inside ? measure(root) : null,
-    shared_all_repos: Object.fromEntries(['cache', 'messages', 'read', 'tasks', 'holds', 'runs', 'discussions']
+    shared_all_repos: Object.fromEntries(['cache', 'messages', 'read', 'tasks', 'holds', 'workspaces', 'edits', 'runs', 'discussions']
       .map(name => [name, measure(path.join(dataHome(), name))])),
   } : undefined;
   return { repo, status: issues.length || unreadable ? 'attention' : 'ok', storage: sizes, open_tasks: open,

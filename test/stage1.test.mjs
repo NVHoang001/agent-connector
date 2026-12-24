@@ -129,3 +129,23 @@ test('plain and compressed session pages preserve UTF-8 across chunk boundaries 
     assert.ok(first.text.includes('[cut: ' + (text.length - 500) + ' more characters]'));
   }
 });
+
+test('a Codex session is dated by its last record, since Codex leaves the file time behind', async () => {
+  const fs = await import('node:fs');
+  const line = (at, text) => JSON.stringify({ timestamp: at, type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text }] } }) + '\n';
+  const put = (id, mtime, at) => {
+    const file = path.join(w.home, '.codex', 'sessions', `rollout-time-${id}.jsonl`);
+    fs.writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { source: 'vscode', cwd: w.repo } }) + '\n' + line(at, 'bắt đầu'));
+    fs.utimesSync(file, new Date(mtime), new Date(mtime));
+    return file;
+  };
+  const long = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', short = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const started = '2030-01-01T10:00:00.000Z', ended = '2030-01-01T12:00:00.000Z';
+  const file = put(long, started, started);
+  put(short, '2030-01-01T11:00:00.000Z', '2030-01-01T11:00:00.000Z');
+  const list = async (limit) => JSON.parse((await c.claude.call('list_sessions', { agent: 'codex', limit })).text).sessions;
+  assert.deepEqual((await list(2)).map((s) => s.id), [short, long]);
+  fs.appendFileSync(file, line(ended, 'vẫn đang làm'));
+  fs.utimesSync(file, new Date(started), new Date(started));
+  assert.deepEqual((await list(1)).map((s) => [s.id, s.updated_at]), [[long, ended]]);
+});

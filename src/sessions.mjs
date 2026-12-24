@@ -136,7 +136,7 @@ const codex = {
     return [...byId.values()];
   },
   describe({ file }) {
-    let recs;
+    let recs, at;
     if (file.endsWith('.zst')) {
       const fd = fs.openSync(file, 'r');
       const buf = Buffer.alloc(65536);
@@ -161,11 +161,16 @@ const codex = {
       } finally { fs.closeSync(fd); }
       if (!out) return null;
       recs = out.toString('utf8').split('\n').map(parse).filter(Boolean);
-    } else recs = edges(file).head;
+    } else {
+      const { head, tail } = edges(file);
+      recs = head;
+      // Codex appends without moving the file's mtime, so the last record tells when it was active.
+      at = tail.reduce((v, o) => Date.parse(o.timestamp) || v, undefined);
+    }
     const meta = recs.find((o) => o.type === 'session_meta')?.payload;
     // Sub-agents (such as the approval reviewer) are Codex internals, not the user's sessions.
     if (!publicCodex(meta)) return null;
-    return { project: meta.cwd, title: recs.map(codexText).find((m) => m?.role === 'user')?.text };
+    return { project: meta.cwd, title: recs.map(codexText).find((m) => m?.role === 'user')?.text, at };
   },
   title(f, d) { return this.titles().get(f.id) || d.title; },
   titles() {
@@ -281,7 +286,7 @@ const SOURCES = { claude, codex, antigravity };
 // Titles and projects of files that have not changed, kept on disk so that a new
 // server does not reopen every session. Losing or corrupting it only costs time.
 let described;
-const describedFile = () => path.join(dataHome(), 'cache', 'sessions-v2.json');
+const describedFile = () => path.join(dataHome(), 'cache', 'sessions-v3.json');
 
 function describe(name, f) {
   if (name === 'antigravity') return SOURCES[name].describe(f);
@@ -290,11 +295,20 @@ function describe(name, f) {
   let d = hit?.size === f.size && hit?.at === f.at ? hit.d : undefined;
   if (d === undefined) {
     d = SOURCES[name].describe(f);
-    if (d) d = { project: d.project, title: oneLine(d.title) };
+    if (d) d = { project: d.project, title: oneLine(d.title), at: d.at };
     described[f.file] = { size: f.size, at: f.at, d };
     described.changed = true;
   }
   return d && SOURCES[name].title ? { ...d, title: SOURCES[name].title(f, d) } : d;
+}
+
+/** When a session was last active, to pick the newest. Only files seen before are looked into:
+ *  opening every old session would make a cold listing slow. */
+function activeAt(name, f) {
+  if (name !== 'codex') return f.at;
+  described ??= readJson(describedFile()) || {};
+  if (!described[f.file]) return f.at;
+  try { return Math.max(f.at, describe(name, f)?.at || 0); } catch { return f.at; }
 }
 
 function saveDescribed() {
@@ -318,7 +332,7 @@ export function listSessions({ project, agent, limit = 20 } = {}) {
         if (f.at !== undefined) return f;
         const s = fs.statSync(f.file, { throwIfNoEntry: false });
         return { ...f, at: s?.mtimeMs || 0, size: s?.size };
-      }).sort((a, b) => b.at - a.at);
+      }).map((f) => ({ ...f, active: activeAt(name, f) })).sort((a, b) => b.active - a.active);
       let found = 0;
       for (const f of files) {
         if (found >= limit) break;
@@ -330,7 +344,7 @@ export function listSessions({ project, agent, limit = 20 } = {}) {
         found++;
         sessions.push({
           agent: name, id: f.id, title: oneLine(d.title) || '(untitled)', project: p,
-          updated_at: new Date(f.at).toISOString(), ...(f.file ? {} : { readable: false }),
+          updated_at: new Date(Math.max(f.active, d.at || 0)).toISOString(), ...(f.file ? {} : { readable: false }),
         });
       }
       if (SOURCES[name].warning) warnings.push(SOURCES[name].warning);
