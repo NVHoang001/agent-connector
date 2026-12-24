@@ -178,9 +178,9 @@ export function checkWorking(me, id) {
 }
 
 // Stream the latest versions so closed tasks and large histories are not kept in RAM.
-export function* taskRecords(onError = e => console.error(e.message)) {
+export function* taskRecords(onError = e => console.error(e.message), skip) {
   for (const d of listDir(home())) {
-    if (!TASK_ID.test(d.name)) continue;
+    if (!TASK_ID.test(d.name) || skip?.has(d.name)) continue;
     try {
       const t = read(path.join(home(), d.name));
       if (t) yield t;
@@ -188,14 +188,24 @@ export function* taskRecords(onError = e => console.error(e.message)) {
   }
 }
 
+// Done is terminal. Cache only ids, in this server, for open-task summaries.
+// Health checks, explicit ids and history requests always read the ledger.
+const closed = new Set();
+let closedHome;
+
 /** With id: that task in full. Otherwise a summary of each task, last changed first. */
 export function listTasks({ id, project, include_done = false, limit = 30 } = {}) {
   if (id) return [load(id)];
   const about = project ? aboutFolder(project) : null;
   limit = Math.min(Math.max(Math.trunc(limit) || 30, 1), 100);
+  if (closedHome !== home()) { closed.clear(); closedHome = home(); }
   const all = [];
-  for (const { details, history, ...t } of taskRecords()) {
-    if ((!include_done && t.status === 'done') || (about && !about(t.project))) continue;
+  for (const { details, history, ...t } of taskRecords(undefined, include_done ? undefined : closed)) {
+    if (t.status === 'done') {
+      if (closed.size < 10000) closed.add(t.id);
+      if (!include_done) continue;
+    }
+    if (about && !about(t.project)) continue;
     all.push({ ...t, last_note: history.findLast(h => h.note)?.note.slice(0, 300) || null });
   }
   return all.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, limit);

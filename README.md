@@ -63,6 +63,8 @@ Ví dụ: Claude tạo việc "Thêm nút xuất Excel" cho Codex. Codex nhận 
 
 Gọi `workspace_health` với `project` là đường dẫn tuyệt đối. Kiểm tra nhanh đọc bảng việc, file đang giữ và sự tồn tại của thư mục. Kiểm tra sâu gọi Git để phát hiện nhánh sai, worktree tạo dở, HEAD đổi sau bàn giao và phần chưa commit cần xem lại. Không quét session, không sửa task và không tự dọn thư mục. `retained_done_worktrees` liệt kê thư mục còn lại sau khi đóng việc. Phải kiểm tra việc gộp nhánh và dữ liệu chưa lưu trước khi dọn.
 
+Thêm `storage: true` khi cần thống kê dung lượng. `repo_worktrees` chỉ tính thư mục `.worktrees` của repo, còn `shared_all_repos` tính các nhóm dữ liệu chung của mọi repo. Báo cáo cộng kích thước logic của file, bỏ qua liên kết và đếm file `.tmp` cũ hơn 24 giờ. Đây là số liệu để xem xét, không suy ra file nào có thể xóa an toàn. Quét thư mục lớn có thể chậm.
+
 Trong khi connector đang commit hoặc ghi nhận bản bàn giao, các yêu cầu đổi trạng thái khác bị từ chối. Nếu tiến trình chết giữa chừng, kiểm tra Git và phần đã stage trước. Sau 15 phút, chủ task hoặc điều phối viên có thể dùng `update_task` với `status: waiting` và `note` ghi kết quả kiểm tra. Connector yêu cầu PID cũ đã ngừng, đúng worktree và không thấy khóa index, HEAD hoặc nhánh. Không tự xóa khóa Git. Nếu tiến trình chết ở bước tạo worktree (`preparing`), kiểm tra thư mục rồi trả task về `waiting` trước khi thử lại.
 
 ## Giới hạn thảo luận
@@ -144,6 +146,7 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 - Giữ file chỉ chặn công cụ sửa file. Sửa bằng lệnh shell, script hay tự tay thì không bị chặn.
 - Giữ file cũng tính theo agent: hai phiên Claude không chặn nhau.
 - Khóa commit chỉ điều phối các server connector đã cập nhật. Lệnh Git trực tiếp, tiến trình của hook Git và server phiên bản cũ vẫn có thể thay đổi thư mục. Mở lại cả ba agent sau khi nâng cấp. HEAD và số thay đổi không xác nhận nội dung diff chưa commit.
+- Khi xem task đang mở, mỗi server nhớ tối đa 10.000 ID đã đóng vì `done` là trạng thái cuối. Sau khi khôi phục bản sao lưu ngoài connector, mở lại phiên để làm mới danh sách. Tra cứu trực tiếp bằng ID, `include_done: true` và `workspace_health` luôn đọc lại dữ liệu.
 - Đọc phiên theo khối vẫn phải quét lịch sử để đếm tin. Một dòng JSONL đặc biệt dài có thể dùng nhiều RAM. Chỉ phần đầu của phiên nén được đọc khi liệt kê.
 - Hook hỏng hoặc dữ liệu giữ file bị lỗi thì cho sửa bình thường, không chặn nhầm.
 - Nội dung session được đọc sẽ đi tới nhà cung cấp model của agent đang đọc.
@@ -155,5 +158,7 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 `npm test` chạy trên dữ liệu giả, không đụng session thật.
 
 `node test/bench-sessions.mjs` đo đọc và liệt kê phiên giả 100 và 500 MiB ở cả hai định dạng, lần lượt từng tệp. Cần khoảng 500 MiB trống trong thư mục tạm.
+
+`node test/bench-backlog.mjs` đo thời gian xem bảng việc và hộp thư với 1.000 task và 1.000 tin giả, gồm lần đọc đầu và trung vị 5 lần đọc tiếp theo.
 
 Gỡ: `claude mcp remove -s user agent-connector`, `codex mcp remove agent-connector`, `agy mcp remove agent-connector`. Nếu đã cài hook, xóa thêm mục gọi `hook.mjs` trong các file ở bảng trên.

@@ -352,3 +352,29 @@ test('scratch integration: clean merge, conflicting worktree, abort preserves bo
     assert.equal(git(repo, 'show', work(id).branch + ':a.txt'), owner);
   }
 });
+
+test('storage is opt-in, skips junctions and never removes old temporary files', async () => {
+  const root = path.join(repo, '.worktrees');
+  const old = path.join(w.data, 'cache', 'leftover.tmp');
+  write(old, 'abc');
+  fs.utimesSync(old, new Date(0), new Date(0));
+  write(path.join(root, 'keep'), '1234');
+  fs.symlinkSync(w.home, path.join(root, 'link'), 'junction');
+  const basic = JSON.parse(await ok('codex', 'workspace_health', { project: repo }));
+  assert.equal(basic.storage, undefined);
+  const { storage } = JSON.parse(await ok('codex', 'workspace_health', { project: repo, storage: true }));
+  assert.equal(storage.repo_worktrees.bytes, 4);
+  assert.equal(storage.repo_worktrees.skipped, 1);
+  assert.equal(storage.shared_all_repos.cache.old_temp_files, 1);
+  assert.equal(fs.readFileSync(old, 'utf8'), 'abc');
+});
+
+test('cached terminal tasks stay available by id and through history queries', async () => {
+  const id = await create('claude');
+  await ok(...move('claude', id, 'done'));
+  for (let i = 0; i < 2; i++) assert.doesNotMatch(await ok('codex', 'list_tasks', { project: repo }), new RegExp(id));
+  assert.match(await ok('codex', 'list_tasks', { id }), new RegExp(id));
+  assert.match(await ok('codex', 'list_tasks', { project: repo, include_done: true }), new RegExp(id));
+  const next = await create('claude');
+  assert.match(await ok('codex', 'list_tasks', { project: repo }), new RegExp(next));
+});

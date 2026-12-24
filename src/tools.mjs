@@ -39,7 +39,11 @@ export const tools = [
   {
     name: 'workspace_health',
     description: 'Check this repo for stuck tasks, missing worktrees and holds, and leftover folders. Reports only. Deep also checks branches and review snapshots with Git.',
-    inputSchema: schema({ project: str('Absolute path of the repo'), deep: bool('Also inspect Git state in active worktrees') }, ['project']),
+    inputSchema: schema({
+      project: str('Absolute path of the repo'),
+      deep: bool('Also inspect Git state in active worktrees'),
+      storage: bool('Measure file sizes under .worktrees and shared connector data for all repos. May take time.'),
+    }, ['project']),
     annotations: readOnly,
     run: (me, args) => json(workspaceHealth(args)),
   },

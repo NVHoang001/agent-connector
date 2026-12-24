@@ -1,13 +1,36 @@
 // On demand only. No checkout, cleanup, repair, mailbox reads or session discovery.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isInside, listDir, needProject, realPath, samePath, UserError } from './common.mjs';
+import { dataHome, isInside, listDir, needProject, realPath, samePath, UserError } from './common.mjs';
 import { repoOf } from './workspace.mjs';
 import { taskRecords } from './tasks.mjs';
 import { listHolds } from './holds.mjs';
 import { inspectWorktree } from './worktree.mjs';
 
-export function workspaceHealth({ project, deep = false }) {
+// Sum logical sizes on demand. Never traverse junctions or follow file symlinks.
+function measure(root) {
+  const pending = [root];
+  let files = 0, bytes = 0, skipped = 0, oldTempFiles = 0;
+  const cutoff = Date.now() - 86400000;
+  while (pending.length) {
+    const file = pending.pop();
+    try {
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (!stat) continue;
+      if (stat.isSymbolicLink()) skipped++;
+      else if (stat.isDirectory()) {
+        for (const d of listDir(file)) pending.push(path.join(file, d.name));
+      } else if (stat.isFile()) {
+        files++;
+        bytes += stat.size;
+        if (file.endsWith('.tmp') && stat.mtimeMs < cutoff) oldTempFiles++;
+      }
+    } catch { skipped++; }
+  }
+  return { files, bytes, skipped, old_temp_files: oldTempFiles };
+}
+
+export function workspaceHealth({ project, deep = false, storage = false }) {
   const repo = repoOf(realPath(needProject(project)));
   if (!fs.statSync(repo, { throwIfNoEntry: false })?.isDirectory()) throw new UserError('Missing project folder.');
   const root = path.join(repo, '.worktrees');
@@ -56,7 +79,12 @@ export function workspaceHealth({ project, deep = false }) {
   if (inside) for (const d of listDir(root)) {
     if (/^\d{17}-[0-9a-f]{8}$/.test(d.name) && !tracked.has(d.name)) issue(d.name, 'Worktree folder without a readable task.');
   }
-  return { repo, status: issues.length || unreadable ? 'attention' : 'ok', open_tasks: open,
+  const sizes = storage ? {
+    repo_worktrees: inside ? measure(root) : null,
+    shared_all_repos: Object.fromEntries(['cache', 'messages', 'read', 'tasks', 'holds', 'runs', 'discussions']
+      .map(name => [name, measure(path.join(dataHome(), name))])),
+  } : undefined;
+  return { repo, status: issues.length || unreadable ? 'attention' : 'ok', storage: sizes, open_tasks: open,
     active_holds: holds.length, git_checked: inspected, unreadable_global_tasks: unreadable,
     retained_done_worktrees: retained, issues };
 }

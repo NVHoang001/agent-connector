@@ -23,8 +23,8 @@ Phần giới hạn thảo luận nằm trên nhánh local `feature/bounded-agen
 | 3. Bảng việc, giữ file | Xong |
 | Không gian chung: người điều phối, worktree theo việc, nhắc luật repo | Xong. Gồm phần worktree của chặng 4 và vai điều phối của chặng 5 |
 | 3.5A | Đã kiểm tra thu hồi khi commit, trả về waiting khi tạo worktree lỗi, bàn giao việc dở, ẩn phiên Codex nội bộ |
-| 3.5B | Đã đọc theo khối, giới hạn phần tin giữ trong RAM, thêm tùy chọn bỏ qua phiên. Còn đo bảng việc và hộp thư tích lũy lâu ngày |
-| 3.5C | Có workspace_health, cảnh báo worktree còn lại và phục hồi qua update_task. Chưa có thống kê dung lượng hay dọn cache |
+| 3.5B | Đã đọc theo khối, giới hạn phần tin giữ trong RAM, thêm tùy chọn bỏ qua phiên, đo bảng việc và hộp thư, nhớ ID task đã đóng |
+| 3.5C | Có workspace_health, báo cáo dung lượng theo yêu cầu, cảnh báo worktree còn lại và phục hồi qua update_task. Chỉ báo cáo, không xóa cache hoặc worktree |
 | 3.5D | Đã thử Git merge và abort trong repo giả. Còn kiểm thử trên app desktop |
 | 4. Tự gọi agent chạy ngầm | Có CLI hỏi ý kiến từng lượt. Chưa tự chạy task sửa code |
 | 5. Quy trình đội, trang web theo dõi | Chưa làm |
@@ -83,8 +83,9 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 
 | Phần | Kết quả |
 |---|---|
-| `npm test` | 64/64 đạt trong khoảng 66 giây ngoài sandbox trên dữ liệu giả. Sandbox Codex chặn hard link của ledger |
+| `npm test` | 66/66 đạt trong khoảng 66 giây ngoài sandbox trên dữ liệu giả. Sandbox Codex chặn hard link của ledger |
 | `node test/bench-sessions.mjs` | Phiên giả 500 MiB đọc và liệt kê thành công. RSS đỉnh tăng khoảng 17 MiB với JSONL và 40 MiB với Zstandard trong một lần đo. Dữ liệu có nhiều dòng tool lặp lại, không đại diện mọi phiên |
+| `node test/bench-backlog.mjs` | 1.000 task, 990 đã đóng. Trung vị xem task mở 202 ms trước tối ưu. Sau tối ưu lần đầu 326 ms, 5 lần tiếp theo có trung vị 5 ms. Hộp thư 1.000 tin, tìm 10 tin chưa đọc mất khoảng 5 ms |
 | Đọc session và nhắn tin, 3 CLI | 12/12 |
 | Hook báo tin, 3 CLI, cấu hình thật | Có tin thì tự báo dù câu hỏi không nhắc tới |
 | Hook chặn sửa file, 3 CLI, cấu hình thật | File agent khác giữ bị chặn, file tự do sửa được. Với `agy`, hook không làm mất bước hỏi quyền |
