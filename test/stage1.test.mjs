@@ -148,4 +148,10 @@ test('a Codex session is dated by its last record, since Codex leaves the file t
   fs.appendFileSync(file, line(ended, 'vẫn đang làm'));
   fs.utimesSync(file, new Date(started), new Date(started));
   assert.deepEqual((await list(1)).map((s) => [s.id, s.updated_at]), [[long, ended]]);
+  // Never listed before, started long ago and resumed just now.
+  const resumed = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', now = '2030-01-01T13:00:00.000Z';
+  const old = put(resumed, '2020-01-01T10:00:00.000Z', '2020-01-01T10:00:00.000Z');
+  fs.appendFileSync(old, line(now, 'làm tiếp'));
+  fs.utimesSync(old, new Date('2020-01-01T10:00:00.000Z'), new Date('2020-01-01T10:00:00.000Z'));
+  assert.deepEqual((await list(1)).map((s) => [s.id, s.updated_at]), [[resumed, now]]);
 });

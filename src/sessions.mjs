@@ -302,12 +302,11 @@ function describe(name, f) {
   return d && SOURCES[name].title ? { ...d, title: SOURCES[name].title(f, d) } : d;
 }
 
-/** When a session was last active, to pick the newest. Only files seen before are looked into:
- *  opening every old session would make a cold listing slow. */
+/** When a session was last active, to pick the newest. Compressed files are finished and keep their
+ *  file time; Codex compresses after a few days, so few plain files are left to look into. */
 function activeAt(name, f) {
-  if (name !== 'codex') return f.at;
+  if (name !== 'codex' || f.file.endsWith('.zst')) return f.at;
   described ??= readJson(describedFile()) || {};
-  if (!described[f.file]) return f.at;
   try { return Math.max(f.at, describe(name, f)?.at || 0); } catch { return f.at; }
 }
 

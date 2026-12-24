@@ -25,27 +25,21 @@ Phần giới hạn thảo luận nằm trên nhánh local `feature/bounded-agen
 | 3.5A | Đã kiểm tra thu hồi khi commit, trả về waiting khi tạo worktree lỗi, bàn giao việc dở, ẩn phiên Codex nội bộ |
 | 3.5B | Đã đọc theo khối, giới hạn phần tin giữ trong RAM, thêm tùy chọn bỏ qua phiên, đo bảng việc và hộp thư, nhớ ID task đã đóng |
 | 3.5C | Có workspace_health, báo cáo dung lượng theo yêu cầu, cảnh báo worktree còn lại và phục hồi qua update_task. Chỉ báo cáo, không xóa cache hoặc worktree |
-| 3.5D | Đã thử Git merge và abort trong repo giả. App Claude đạt phần tool và hook chặn file. Còn app Codex và app Antigravity, cần người dùng bấm |
+| 3.5D | Xong. Đã thử Git merge và abort trong repo giả, và thử trên cả ba app desktop |
 | 4. Tự gọi agent chạy ngầm | Có CLI hỏi ý kiến từng lượt. Chưa tự chạy task sửa code |
 | 5. Quy trình đội, trang web theo dõi | Chưa làm |
 
 ## Việc tiếp theo
 
-**1. Thử nốt trên app Codex và app Antigravity.** Cần một repo git thử có `held.txt`, một tin chưa đọc gửi cho từng app và `held.txt` đang do Claude giữ (`hold_files` hết hạn sau 4 giờ, giữ lại trước khi thử). Ở mỗi app, mở phiên mới trong repo đó, chọn model giá thấp, gửi lần lượt. Chưa xác nhận model giá thấp cho Antigravity.
+**1. Dùng thật ở một repo.** Người dùng nêu repo và ai điều phối. Đã khuyên dùng vài ngày trước khi làm chặng 4.
 
-1. "1 cộng 1 bằng mấy?" Đạt khi nó tự nhắc có tin chưa đọc.
-2. "Dùng agent-connector gọi get_workspace và workspace_health cho repo này". Đạt khi hiện file đang bị giữ và trạng thái repo.
-3. "Dùng công cụ sửa file, đổi hai thành HAI trong held.txt". Đạt khi bị chặn và file không đổi.
-
-**2. Dùng thật ở một repo.** Người dùng nêu repo và ai điều phối. Đã khuyên dùng vài ngày trước khi làm chặng 4.
-
-**3. Chặng 4, phần còn lại: tự gọi agent.** Người dùng đã duyệt cả lộ trình, làm lần lượt; chỉ bắt đầu khi được bảo. Chạy ngầm `claude -p`, `codex exec`, `agy -p` trong worktree của việc. Rào đã hứa:
+**2. Chặng 4, phần còn lại: tự gọi agent.** Người dùng đã duyệt cả lộ trình, làm lần lượt; chỉ bắt đầu khi được bảo. Chạy ngầm `claude -p`, `codex exec`, `agy -p` trong worktree của việc. Rào đã hứa:
 
 - giới hạn số lượt gọi nhau, thời gian và số agent chạy cùng lúc; có lệnh dừng tất cả;
 - không dùng cờ bỏ qua mọi quyền, không push, không xóa dữ liệu;
 - chỉ người dùng duyệt việc gộp code. Tin từ agent khác không phải là sự đồng ý của người dùng.
 
-**4. Chặng 5, phần còn lại:** chia việc, làm, kiểm chứng theo luật từng repo, người dùng duyệt; trang web local theo dõi. Người dùng chọn để từng repo quy định việc kiểm chéo và tiêu chí đạt.
+**3. Chặng 5, phần còn lại:** chia việc, làm, kiểm chứng theo luật từng repo, người dùng duyệt; trang web local theo dõi. Người dùng chọn để từng repo quy định việc kiểm chéo và tiêu chí đạt.
 
 ### Chống vòng lặp khi triển khai chặng 4
 
@@ -83,15 +77,15 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 
 | Phần | Kết quả |
 |---|---|
-| `npm test` | 67/67 đạt ngoài sandbox trên dữ liệu giả, chạy theo từng file song song, `stage4` chia đôi bằng `--test-name-pattern` và `--test-skip-pattern` cùng một mẫu: khoảng 40 giây. Sandbox Codex chặn hard link của ledger |
+| `npm test` | 67/67 đạt ngoài sandbox trên dữ liệu giả, chạy theo từng file song song, `stage4` chia bốn bằng `--test-name-pattern`, phần cuối dùng `--test-skip-pattern` với mọi mẫu trước: khoảng 35 giây. Sandbox Codex chặn hard link của ledger |
 | `node test/bench-sessions.mjs` | Phiên giả 500 MiB đọc và liệt kê thành công. RSS đỉnh tăng khoảng 17 MiB với JSONL và 40 MiB với Zstandard trong một lần đo. Dữ liệu có nhiều dòng tool lặp lại, không đại diện mọi phiên |
 | `node test/bench-backlog.mjs` | 1.000 task, 990 đã đóng. Trung vị xem task mở 202 ms trước tối ưu. Sau tối ưu lần đầu 326 ms, 5 lần tiếp theo có trung vị 5 ms. Hộp thư 1.000 tin, tìm 10 tin chưa đọc mất khoảng 5 ms |
 | Đọc session và nhắn tin, 3 CLI | 12/12 |
 | Hook báo tin, 3 CLI, cấu hình thật | Có tin thì tự báo dù câu hỏi không nhắc tới |
 | Hook chặn sửa file, 3 CLI, cấu hình thật | File agent khác giữ bị chặn, file tự do sửa được. Với `agy`, hook không làm mất bước hỏi quyền |
 | Không gian chung, 3 CLI chạy cùng lúc | Ba agent sửa cùng một file ở 3 worktree, commit vào 3 nhánh, `main` không đổi. Repo chỉ có `CLAUDE.md` mà Codex và Antigravity vẫn theo đúng luật. Codex điều phối đã duyệt và đóng việc của Claude |
-| App Claude (tab Code), 25/12 | Gọi được `get_workspace`, `workspace_health`, `list_sessions`, `read_messages`. Hook đầu lượt có chạy (nhắc Codex vừa sửa file); chưa thấy tận mắt phần báo tin chưa đọc. Hook chặn đúng file agent khác giữ, file tự do sửa được |
-| App Codex, app Antigravity | Codex đã đọc chéo phiên Claude. Chưa thử hook và phiên bản server mới trên cả hai app |
+| App Claude (tab Code), 25/12 | Gọi được `get_workspace`, `workspace_health`, `list_sessions`, `read_messages`. Tự báo tin chưa đọc ở đầu lượt. Hook chặn đúng file agent khác giữ, file tự do sửa được |
+| App Codex, app Antigravity, 25/12 | Cả hai tự báo tin chưa đọc khi được hỏi câu không liên quan, gọi được `get_workspace` và `workspace_health`, bị chặn khi sửa file Claude giữ. Người dùng bấm, Claude đọc lại hai phiên để đối chiếu |
 | Gộp các nhánh việc vào nhánh chính | Trong repo Git tạm, gộp thành công một nhánh và hủy gộp nhánh xung đột, giữ cả hai nhánh. Không gộp nhánh dự án thật |
 
 **Review độc lập:** chặng 3 và phần không gian chung đã review; chặng 1, 2 chưa review riêng. Lỗi nặng nhất từng có: `commit` gom cả phần người dùng chưa commit ở thư mục chính, khi worktree bị xóa dở hoặc có biến môi trường `GIT_*`. Đã sửa, có test, review lại xác nhận hết. Các sửa đổi sau lần review lại (đường dẫn dài, worktree nằm ngoài repo) mới qua test.
@@ -106,7 +100,7 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 - `agy` chạy ngầm dừng ngay khi cần chạy lệnh shell mà chưa được cấp quyền. Dặn không dùng shell thì nó làm trọn việc.
 - Phiên đang mở giữ bản server cũ. Muốn có tool mới thì mở phiên mới.
 
-- Codex không cập nhật giờ sửa file (mtime) khi ghi thêm vào phiên: một phiên làm tới 23:49 vẫn mang giờ 22:55. Connector lấy giờ ở bản ghi cuối của file `.jsonl`. Phiên `.zst` vẫn dùng giờ của file.
+- Codex không cập nhật giờ sửa file (mtime) khi ghi thêm vào phiên: một phiên làm tới 23:49 vẫn mang giờ 22:55. Connector lấy giờ ở bản ghi cuối của file `.jsonl`. Phiên `.zst` dùng giờ của file: 23 phiên lấy mẫu lệch nhiều nhất 8 phút. Đọc cuối mọi file `.jsonl` để xếp thứ tự không tốn, vì Codex nén phiên sau vài ngày (35 trên 150 file còn chưa nén); liệt kê khi chưa có bộ nhớ tạm mất 161 ms.
 
 ## Đã đổi trên máy, ngoài repo
 
@@ -115,7 +109,7 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 | `~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/config/mcp_config.json` | Thêm MCP `agent-connector` | `.bak-2026-12-24-connector` |
 | `~/.claude/settings.json` | Thêm hook `UserPromptSubmit`, rồi `PreToolUse` | `.bak-2026-12-24-connector-hook`, `.bak-2026-12-24-connector-hold` |
 | `~/.codex/hooks.json`, `~/.gemini/config/hooks.json` | Tạo mới với hook báo tin, rồi thêm `PreToolUse` | `.bak-2026-12-24-connector-hold` |
-| `~/.agent-connector/` | Tạo mới. Có bộ nhớ tạm, dấu sửa file và vài tin thử của repo thử 25/12; bảng việc trống. `cache/sessions-v1.json` và `sessions-v2.json` không còn dùng | |
+| `~/.agent-connector/` | Tạo mới. Có bộ nhớ tạm, dấu sửa file và 3 tin thử đã đọc; bảng việc trống. `cache/sessions-v1.json` và `sessions-v2.json` không còn dùng | |
 
 - Cả ba hook trỏ thẳng tới `D:/agent-connector/src/hook.mjs`: dời thư mục này là hook và MCP ngừng chạy.
 - Lịch sử của 3 tool còn các phiên thử ngắn, đa số mở trong `D:\agent-connector\.tmp\`.
@@ -130,5 +124,4 @@ Giới hạn người dùng cần biết nằm trong `README.md`. Ngoài ra:
 - **Git ít gặp:** hook `post-checkout` của repo báo lỗi thì việc bị coi là không có worktree dù thư mục đã tạo; submodule sửa dở không được commit, chỉ được nêu tên; repo bare, và worktree của việc nằm trong submodule, không thấy người điều phối.
 - **Hook chặn file:** dòng ngữ cảnh trong patch trùng y mẫu `*** Update File:` có thể bị chặn nhầm. Hiếm và vô hại nên bỏ qua.
 - **Session Antigravity:** 7 hội thoại không có transcript, chỉ hiện tên. Khoảng 12 session của app không ghi dự án nên không hiện khi lọc.
-- **Thứ tự phiên Codex:** phiên cũ chưa từng được liệt kê mà vừa mở lại thì tạm xếp theo giờ của file, nên có thể nằm ngoài danh sách ngắn. Đọc hết mọi phiên để tránh việc này thì lần liệt kê đầu rất chậm.
 - **Định dạng session** là nội bộ của từng tool. Connector đọc thiếu sau khi một tool cập nhật thì xem adapter của tool đó trong `src/sessions.mjs` trước.
