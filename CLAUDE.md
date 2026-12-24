@@ -47,4 +47,4 @@ To try the hook without touching user config: `claude -p --settings <file with h
 
 ## Roadmap
 
-Stage 1 (the four tools) is done; stage 2 is written, see `HANDOFF.md` for what is installed and tested. The user approved stages 2–5, one at a time, each tested for real before the next: 2. hooks that announce new messages, 3. a task board and file claims, 4. starting agents headless in git worktrees, 5. a team workflow with cross-review and a local status page. Ask before changing any tool's config, for each tool separately.
+Stages 1 (the four tools) and 2 (the hook) are done; `HANDOFF.md` says what is installed and tested. The user approved stages 2–5, one at a time, each tested for real before the next: 2. hooks that announce new messages, 3. a task board and file claims, 4. starting agents headless in git worktrees, 5. a team workflow with cross-review and a local status page. Ask before changing any tool's config, for each tool separately.

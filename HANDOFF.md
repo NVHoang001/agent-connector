@@ -4,7 +4,7 @@ Cập nhật 24/12/2026. Đọc `CLAUDE.md` trước (kiến trúc, luật, lệ
 
 ## Đang ở đâu
 
-**Chặng 1 xong. Chặng 2 đã cài cho cả 3 tool, còn thiếu một bước: thử thật với Codex** sau khi người dùng duyệt hook bằng `/hooks`. Thử đạt mới sang chặng 3.
+**Chặng 1 và 2 xong.** Việc tiếp theo là chặng 3.
 
 Mục đích: 3 agent Claude Code, Codex, Antigravity cùng làm việc trong một repo. Yêu cầu gốc: càng đơn giản càng tốt, phải ổn định, chỉ đọc file session, không đọc file chứa token.
 
@@ -13,7 +13,7 @@ Mục đích: 3 agent Claude Code, Codex, Antigravity cùng làm việc trong m�
 | `npm test` | 12/12 đạt |
 | Chạy thật qua CLI của 3 tool | 12/12: mỗi tool đọc được session và nhận được tin của 2 tool kia |
 | Hook báo tin, Claude Code và `agy`, cấu hình thật | Đạt: có tin thì tự báo dù câu hỏi không nhắc tới. Với cấu hình tạm: hộp trống thì im, bảo đọc thì đọc đúng tin |
-| Hook báo tin, Codex | **Chưa đạt được bước thử**: `codex exec` bỏ qua hook chưa được duyệt, không in cảnh báo |
+| Hook báo tin, `codex exec`, cấu hình thật | Đạt: có tin thì tự báo, không có thì im. Người dùng đã duyệt hook; đổi lệnh hoặc cấu hình hook thì phải duyệt lại, và khi chưa duyệt `codex exec` bỏ qua mà không cảnh báo |
 | Giao diện app Codex, app Antigravity | **Chưa thử** |
 | Review độc lập | **Chưa làm**, dự kiến sau chặng 5 |
 
@@ -30,8 +30,6 @@ Phiên bản lúc test: Claude Code 2.1.354, Codex CLI 0.171.0 (app 26.1218; ch�
 ## Việc tiếp theo
 
 Người dùng đã duyệt cả chặng 2–5, làm lần lượt, test thật đạt mới sang chặng sau.
-
-**Chặng 2, phần còn lại.** Người dùng mở Codex, gõ `/hooks`, duyệt hook `agent-connector`. Sau đó gửi một tin thử tới codex (đặt `AGENT_CONNECTOR_HOME` sang thư mục nháp), chạy `codex exec` với câu hỏi không nhắc tới tin nhắn và xem nó có tự báo không. Không dùng `--dangerously-bypass-hook-trust` để né bước duyệt. Tài liệu hook của Codex: https://learn.chatgpt.com/docs/hooks (mới đọc qua bản tóm tắt).
 
 **Chặng 3, bảng việc và giữ file.** Việc có trạng thái chờ, đang làm, chờ review, xong. Agent giữ file trước khi sửa, hook chặn agent khác. Khác hộp thư, phần này có tranh chấp ghi: hai agent cùng nhận một việc thì chỉ một được. Giới hạn đã báo người dùng: sửa file qua lệnh shell có thể lọt hook.
 
