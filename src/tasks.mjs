@@ -7,7 +7,7 @@ import { read, update } from './ledger.mjs';
 import { holdFiles, releaseTask } from './holds.mjs';
 import { sendMessage } from './mailbox.mjs';
 import { aboutFolder, coordinatorOf, repoOf } from './workspace.mjs';
-import { checkRecovery, commitWorktree, inspectWorktree, openWorktree } from './worktree.mjs';
+import { checkRecovery, commitWorktree, inspectWorktree, openWorktree, unsettledWork } from './worktree.mjs';
 
 export const STATUSES = ['waiting', 'doing', 'review', 'done'];
 const TASK_ID = /^\d{17}-[0-9a-f]{8}$/;
@@ -83,7 +83,7 @@ function recoverable(t, status, note, commit) {
   throw new UserError('Git operation in progress. If the owner process died, inspect Git and return to waiting with a note after 15 minutes.');
 }
 
-export function updateTask(me, { id, status, note, commit }) {
+export function updateTask(me, { id, status, note, commit, allow_secret_files = false, accept_as_is = false }) {
   if (!STATUSES.includes(status)) throw new UserError(`status must be one of: ${STATUSES.join(', ')}`);
   note = text(note, 'note', 10000);
   commit = text(commit, 'commit', 5000);
@@ -99,7 +99,19 @@ export function updateTask(me, { id, status, note, commit }) {
     if (initial.history.length !== t.history.length) throw new UserError('Task changed. Read it again.');
     if (t.status === 'review' && status === 'doing' && !note) throw new UserError('say in note what has to change');
   };
+  // Before a commit is made: closing a task must not hide work that nobody reviewed or that is in no commit.
+  let unsettled = null;
+  if (status === 'done' && initial.worktree && !commit) {
+    check(initial);
+    unsettled = unsettledWork(initial.worktree, initial.status === 'review' ? initial.review : null);
+    if (unsettled && !accept_as_is) {
+      throw new UserError(`not closed: ${unsettled}. ${fs.existsSync(initial.worktree.path) ? 'Have it committed and handed in again (status doing, then review), or look at exactly that and repeat with accept_as_is.' : 'If the work was merged or is not needed, repeat with accept_as_is; otherwise tell the user.'}`);
+    }
+  }
   let committed = null, review, before, task;
+  if (commit && initial.status === 'review' && status === 'done') {
+    throw new UserError('not committed: a commit now would add work nobody reviewed. Send it back with doing and a note, then hand it in again with commit.');
+  }
   const guard = Boolean(commit || (initial.worktree && status === 'review'));
   if (guard) {
     update(dir, t => {
@@ -109,7 +121,7 @@ export function updateTask(me, { id, status, note, commit }) {
     });
   }
   try {
-    if (commit) committed = commitWorktree(initial.worktree, commit);
+    if (commit) committed = commitWorktree(initial.worktree, commit, allow_secret_files);
     if (initial.worktree && status === 'review') review = inspectWorktree(initial.worktree);
     task = update(dir, t => {
       if (guard) {
@@ -136,7 +148,7 @@ export function updateTask(me, { id, status, note, commit }) {
       const made = openWorktree(task); // may take a while; the coordinator can take the task back meanwhile
       if (made) {
         if (load(id).preparing !== token) throw new UserError('the task was taken back during worktree setup');
-        holdFiles(me, { project: task.project, paths: [made.path], task: id, note: 'worktree of this task', claim: token });
+        holdFiles(me, { project: task.project, paths: [made.path], task: id, note: 'worktree of this task', claim: token, untilTaskEnds: true });
         held = true;
       }
       task = update(dir, t => {
@@ -160,7 +172,7 @@ export function updateTask(me, { id, status, note, commit }) {
   for (const to of new Set(tell)) {
     if (to && to !== me) attempt(() => sendMessage(me, { to, project: task.project, body: `Task ${id} (${task.title}): ${before.status} -> ${status}.${summary}${note ? `\n${note}` : ''}` }));
   }
-  return { task, released, trouble, worktree, committed };
+  return { task, released, trouble, worktree, committed, unsettled };
 }
 
 function load(id) {

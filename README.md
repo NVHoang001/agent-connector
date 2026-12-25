@@ -36,7 +36,7 @@ Cách chắc nhất: để luật trong `AGENTS.md`, còn `CLAUDE.md` chỉ có 
 | `list_sessions` | Liệt kê session gần đây của cả 3, lọc theo `project`, `agent` |
 | `read_session` | Đọc lời người dùng và câu trả lời của agent. Mặc định 20.000 ký tự mới nhất, lật về trước bằng `before` |
 | `send_message` | Gửi tin (`message`) hoặc giao việc (`task`) cho agent khác |
-| `read_messages` | Đọc tin gửi cho mình, đọc xong thì đánh dấu đã đọc |
+| `read_messages` | Đọc tin gửi cho mình. Thư dài được chia nhiều lần đọc, phần nào trả về trọn vẹn mới đánh dấu đã đọc |
 | `create_task` | Thêm việc vào bảng chung. Giao đích danh bằng `for` thì agent đó được nhắn tin |
 | `list_tasks` | Xem việc chưa xong và file đang được giữ. Thêm `id` để xem đủ chi tiết và lịch sử một việc |
 | `update_task` | Nhận việc, chuyển sang chờ review, trả lại để sửa, đóng việc hoặc bỏ việc. Nhận việc trong repo git thì có worktree riêng. Thêm `commit` để commit vào nhánh của việc |
@@ -56,6 +56,10 @@ Ví dụ: Claude tạo việc "Thêm nút xuất Excel" cho Codex. Codex nhận 
 - Nếu tạo hoặc giữ worktree thất bại, task trở lại `waiting` nếu vẫn thuộc lượt nhận đó. Không sửa thư mục chính để làm thay. Thư mục ngoài Git vẫn dùng được `hold_files`.
 - Khi nhận lại worktree cũ, kiểm tra HEAD, diff và file chưa được Git theo dõi. Lệnh commit có thể gom cả phần người trước để lại. Bàn giao `review` ghi HEAD và số thay đổi chưa commit vào lịch sử nếu có worktree.
 - **Giữ file kéo dài tối đa 4 giờ**, giữ lại lần nữa để gia hạn. File cũng được nhả khi việc gắn với nó xong hoặc bị bỏ.
+- **Worktree của việc được giữ tới khi việc xong hoặc bị bỏ**, không hết hạn sau 4 giờ.
+- **Đóng việc (`done`) bị từ chối** nếu nhánh đã đổi sau khi gửi duyệt, hoặc worktree còn thay đổi chưa commit. Cho nộp lại rồi duyệt, hoặc xem đúng phần đó rồi thêm `accept_as_is: true`.
+- **Commit bị từ chối** nếu có file mới mang tên giống bí mật (`.env`, `*.key`, `*.pem`…). Đưa file vào `.gitignore`, hoặc thêm `allow_secret_files: true` khi người dùng đồng ý. Chỉ xét tên file, không đọc nội dung.
+- **Repo lớn:** tạo worktree được chờ tới 1 giờ. Phiên bị tắt giữa chừng thì lần nhận sau tự hoàn tất thư mục. Nếu có đường dẫn quá dài với Windows, connector bật `core.longpaths` trong cấu hình Git của repo và báo lại.
 - **Muốn nhả file sớm:** mở agent đang giữ và bảo "nhả file đi". Agent khác không nhả hộ được.
 - Agent không giữ file thì không ai bị chặn. Dùng một agent trong repo thì mọi thứ như cũ.
 
@@ -144,6 +148,7 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 - Ra lệnh thẳng cho hai agent ở thư mục chính, không qua bảng việc, thì chỉ có cảnh báo chứ không bị chặn.
 - Người dùng chọn điều phối, nhưng connector không kiểm được lệnh đó có thật do người dùng ra không.
 - Giữ file chỉ chặn công cụ sửa file. Sửa bằng lệnh shell, script hay tự tay thì không bị chặn.
+- Codex còn sửa file bằng công cụ JavaScript (`js`). Hook nhận ra code có lệnh ghi và có tên file đang giữ, nhưng chỉ khi `matcher` của `PreToolUse` trong `~/.codex/hooks.json` gồm cả công cụ đó. Tên file ghép từ nhiều mảnh thì lọt; file trùng tên ở thư mục khác thì có thể bị chặn nhầm.
 - Giữ file cũng tính theo agent: hai phiên Claude không chặn nhau.
 - Khóa commit chỉ điều phối các server connector đã cập nhật. Lệnh Git trực tiếp, tiến trình của hook Git và server phiên bản cũ vẫn có thể thay đổi thư mục. Mở lại cả ba agent sau khi nâng cấp. HEAD và số thay đổi không xác nhận nội dung diff chưa commit.
 - Khi xem task đang mở, mỗi server nhớ tối đa 10.000 ID đã đóng vì `done` là trạng thái cuối. Sau khi khôi phục bản sao lưu ngoài connector, mở lại phiên để làm mới danh sách. Tra cứu trực tiếp bằng ID, `include_done: true` và `workspace_health` luôn đọc lại dữ liệu.

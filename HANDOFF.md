@@ -14,7 +14,7 @@ Yêu cầu từ đầu: càng đơn giản càng tốt, phải ổn định, ch�
 
 ## Đang ở đâu
 
-Mọi phần đã xong nằm trên nhánh local `main`. Không có remote.
+Mọi phần đã xong nằm trên nhánh `main`. Remote công khai: `NVHoang001/agent-connector`; chỉ push khi người dùng bảo.
 
 | Chặng | Trạng thái |
 |---|---|
@@ -77,7 +77,7 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 
 | Phần | Kết quả |
 |---|---|
-| `npm test` | 67/67 đạt ngoài sandbox trên dữ liệu giả, chạy theo từng file song song, `stage4` chia bốn bằng `--test-name-pattern`, phần cuối dùng `--test-skip-pattern` với mọi mẫu trước: khoảng 35 giây. Sandbox Codex chặn hard link của ledger |
+| `npm test` | 75/75 đạt ngoài sandbox trên dữ liệu giả, chạy theo từng file song song, `stage4` chia bốn bằng `--test-name-pattern`, phần cuối dùng `--test-skip-pattern` với mọi mẫu trước: khoảng 35 giây. Sandbox Codex chặn hard link của ledger |
 | `node test/bench-sessions.mjs` | Phiên giả 500 MiB đọc và liệt kê thành công. RSS đỉnh tăng khoảng 17 MiB với JSONL và 40 MiB với Zstandard trong một lần đo. Dữ liệu có nhiều dòng tool lặp lại, không đại diện mọi phiên |
 | `node test/bench-backlog.mjs` | 1.000 task, 990 đã đóng. Trung vị xem task mở 202 ms trước tối ưu. Sau tối ưu lần đầu 326 ms, 5 lần tiếp theo có trung vị 5 ms. Hộp thư 1.000 tin, tìm 10 tin chưa đọc mất khoảng 5 ms |
 | Đọc session và nhắn tin, 3 CLI | 12/12 |
@@ -116,6 +116,13 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 - Lúc khảo sát chặng 1, 3 database trong `~/.gemini` được mở trực tiếp nên sinh file `-shm`, `-wal` rỗng. File gốc không đổi. Code hiện tại không làm vậy.
 
 ## Điểm yếu đã biết
+
+**Dò lỗi cho project lớn, 25/12/2026** (repo thử `D:\kho-fifo`, `npm run probe`): đã sửa 8 lỗi critical, test ở `test/large.test.mjs`. Còn lại:
+
+- **Hook chặn `js` của Codex chưa bật:** cần người dùng cho sửa `matcher` trong `~/.codex/hooks.json` rồi duyệt lại ở `/hooks`. Tên công cụ mà Codex gửi cho hook chưa được kiểm tra thật.
+- `release_files` không ghi `paths` thì nhả cả worktree của việc đang làm.
+- Khóa commit của phiên đã chết không gỡ được nếu Windows cấp lại mã tiến trình đó cho chương trình khác.
+- Nhận lại việc cũ không được báo nhánh chậm hơn `main`; `list_tasks` theo ID không chia trang.
 
 Giới hạn người dùng cần biết nằm trong `README.md`. Ngoài ra:
 

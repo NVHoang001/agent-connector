@@ -21,11 +21,11 @@ Each tool starts its own server process and says who it is with `--agent claude|
 - `server.mjs`: the MCP protocol, written by hand. It checks arguments against each tool's `inputSchema`, so a new tool needs only an entry in `tools.mjs`. stdout carries protocol only; log to stderr.
 - `tools.mjs`: the tools as the agents see them, `run(me, args)` returning text. Throw `UserError` for anything the calling agent can fix.
 - `sessions.mjs`: one adapter per tool (`files`, `describe`, `messages`) behind `listSessions` and `readSession`.
-- `mailbox.mjs`: one file per message plus an empty marker file per message read. Files are never rewritten, which is why no locks are needed.
+- `mailbox.mjs`: one file per message plus an empty marker file per message read. Files are never rewritten, which is why no locks are needed. An answer stays under `MAX_ANSWER`, because Codex cuts longer tool output silently; only mail returned to its end is marked read.
 - `ledger.mjs`: shared state that is changed, unlike messages. A folder of numbered files; the highest is current, and a change creates the next number with a hard link, which fails if another process was first. The `change` callback may run several times, so keep side effects out of it.
 - `tasks.mjs`, `holds.mjs`: the task board (one ledger per task) and file holds (one ledger for all). Holds are opt-in, per agent, and expire.
 - `workspace.mjs`: per repo, the coordinator the user chose, which rule files each tool misses, and who edited last. `hook.mjs` uses it, so it finds the repo by reading `.git` and never starts git.
-- `worktree.mjs`: one worktree and branch per task, in `<repo>/.worktrees/` because Codex and Antigravity can only write below their own folder. Codex's sandbox also locks `.git`, so commits go through `update_task` with `commit`. It never merges, pushes or deletes.
+- `worktree.mjs`: one worktree and branch per task, in `<repo>/.worktrees/` because Codex and Antigravity can only write below their own folder. Codex's sandbox also locks `.git`, so commits go through `update_task` with `commit`. It never merges, pushes or deletes. Creating one may take an hour and is never cut off by us; `finish` completes one whose creator died, and only while Git has no index there, so nobody can have worked in it.
 - `hook.mjs`: a separate short process each tool runs at the start of a user turn (`UserPromptSubmit`; `PreInvocation` in Antigravity) and before a file edit (`PreToolUse`). At turn start it announces unseen rule files, the coordinator, recent editors, and unread messages (never their text, and it leaves them unread). Before an edit it denies files another agent holds.
 
 ## Rules that are easy to break

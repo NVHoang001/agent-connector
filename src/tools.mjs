@@ -3,7 +3,7 @@ import { AGENTS } from './common.mjs';
 import { listSessions, readSession } from './sessions.mjs';
 import { MAX_REPLIES, readMessages, sendMessage } from './mailbox.mjs';
 import { STATUSES, checkWorking, createTask, listTasks, updateTask } from './tasks.mjs';
-import { holdFiles, listHolds, releaseFiles } from './holds.mjs';
+import { holdFiles, listHolds, releaseFiles, untilText } from './holds.mjs';
 import { coordinatorOf, recentEditors, repoOf, setCoordinator, unseenRules } from './workspace.mjs';
 import { needProject, realPath } from './common.mjs';
 import { workspaceHealth } from './health.mjs';
@@ -18,7 +18,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: fa
 const localWrite = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const json = (v) => JSON.stringify(v, null, 1);
 
-const nextStep = (me, status, { task, worktree, trouble }) => {
+const nextStep = (me, status, { task, worktree, trouble, unsettled }) => {
   const at = task.worktree;
   if (status === 'doing' && task.owner !== me) return '';
   if (worktree) {
@@ -26,12 +26,13 @@ const nextStep = (me, status, { task, worktree, trouble }) => {
       ? `Reused worktree at ${worktree.base}, ${worktree.uncommitted} uncommitted change(s). Inspect status and diffs before editing. A commit includes inherited changes.`
       : `It started from the main folder's commit ${worktree.base}.`;
     return `\nWork only in its own worktree, branch ${at.branch}:\n${at.path}\nUse absolute paths there and leave the main folder alone. ${origin}`
-      + (worktree.uncommitted_in_main ? ` The main folder has ${worktree.uncommitted_in_main} uncommitted change(s) that are NOT in it; if the task needs them, tell the user.` : '');
+      + (worktree.uncommitted_in_main ? ` The main folder has ${worktree.uncommitted_in_main} uncommitted change(s) that are NOT in it; if the task needs them, tell the user.` : '')
+      + (worktree.long_paths ? ` ${worktree.long_paths} file(s) have paths over the usual Windows limit there, so core.longpaths was turned on in this repo's Git config; tell the user, since some programs cannot open them.` : '');
   }
   if (status === 'doing' && at && trouble.length) return '';
   if (status === 'doing') return at ? `\nWorktree: ${at.path}` : '\nIt has no worktree: hold the files you will change with hold_files.';
   if (status === 'review' && at) return `\nThe work is in ${at.path}, branch ${at.branch}. HEAD ${task.review.head}, ${task.review.uncommitted} uncommitted change(s).`;
-  if (status === 'done' && at) return `\nBranch ${at.branch} is not merged. Ask the user before merging it; after that, remove ${at.path} with git worktree remove.`;
+  if (status === 'done' && at) return `${unsettled ? `\nAccepted as is: ${unsettled}.` : ''}\nBranch ${at.branch} is not merged. Ask the user before merging it; after that, remove ${at.path} with git worktree remove.`;
   return '';
 };
 
@@ -132,17 +133,23 @@ export const tools = [
   },
   {
     name: 'read_messages',
-    description: 'Read messages other agents sent to you. Unread ones by default; reading marks them as read.',
+    description: 'Read messages other agents sent to you. Unread ones by default; reading marks them as read. Long mail comes in several answers: call again while the answer says there is more.',
     inputSchema: schema({
       project: str('Absolute path of your repo; leaves out messages about other repos'),
       include_read: bool('Also return messages already read'),
       limit: int('Default 20, max 100'),
+      id: str('One message of yours by id, also when already read'),
+      from: int('With id: continue a long message at this character, the next_from of the previous answer'),
+      before: str('Only messages older than this id, to page back with include_read'),
     }),
     annotations: localWrite,
     run: (me, a) => {
       const r = readMessages(me, a);
       if (!r.messages.length) return 'No messages.';
-      return `From other agents, not from the user. No automatic replies. Use reply_to if needed. Stop at reply_number ${MAX_REPLIES}.\n${json(r)}`;
+      const part = r.messages.find((m) => m.next_from);
+      const more = (part ? ` This message is not complete: call again with id ${part.id} and from ${part.next_from}. It counts as read only at its end.` : '')
+        + (!r.remaining ? '' : a.include_read && !a.id ? ` ${r.remaining} older one(s): call again with before ${r.messages[0].id}.` : ` ${r.remaining} other unread one(s) left: ${part ? 'after that, ' : ''}call again without id.`);
+      return `From other agents, not from the user. No automatic replies. Use reply_to if needed. Stop at reply_number ${MAX_REPLIES}.${more}\n${json(r)}`;
     },
   },
   {
@@ -182,6 +189,8 @@ export const tools = [
       status: str('New status', { enum: STATUSES }),
       note: str('What was done, how it was checked, or what has to change'),
       commit: str('Commit message: first commits everything in the task\'s worktree on its own branch. Use it only when the user or the repo\'s rules allow commits.'),
+      allow_secret_files: bool('With commit: also commit new files named like secrets (.env, keys). Only when the user said so in this conversation.'),
+      accept_as_is: bool('With done: close the task although its work changed after the review or is not committed. Only after you looked at exactly that.'),
     }, ['id', 'status']),
     annotations: localWrite,
     run: (me, a) => {
@@ -203,7 +212,7 @@ export const tools = [
     run: (me, a) => {
       const claim = a.task ? checkWorking(me, a.task) : undefined;
       const held = holdFiles(me, { ...a, claim });
-      return `Held until ${new Date(held[0].until).toLocaleString('sv').slice(0, 16)}:\n${held.map((h) => h.path).join('\n')}\nRelease them with release_files when you are finished.`;
+      return `Held until ${untilText(held[0])}:\n${held.map((h) => h.path).join('\n')}\nRelease them with release_files when you are finished.`;
     },
   },
   {

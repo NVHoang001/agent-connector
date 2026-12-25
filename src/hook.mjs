@@ -7,10 +7,10 @@
 // Any failure stays silent with exit code 0: a broken hook must not block the user's work.
 import fs from 'node:fs';
 import path from 'node:path';
-import { AGENTS, checkAgent, cleanPath } from './common.mjs';
+import { AGENTS, checkAgent, cleanPath, realPath } from './common.mjs';
 import { pending } from './mailbox.mjs';
-import { blocking, describe } from './holds.mjs';
-import { coordinatorOf, recentEditors, recordEdit, unseenRules } from './workspace.mjs';
+import { blocking, describe, listHolds } from './holds.mjs';
+import { coordinatorOf, recentEditors, recordEdit, repoOf, unseenRules } from './workspace.mjs';
 
 /** Unread messages about any of the folders. With no folder known, only those not tied to a repo. */
 function unread(agent, folders) {
@@ -79,14 +79,29 @@ function editedFiles(agent, input) {
     .map((f) => cleanPath(/^file:/i.test(f) || path.isAbsolute(f) ? f : path.resolve(base, f))).filter(Boolean);
 }
 
+// Codex often edits through its JavaScript tool, which names no file, only code. Best effort: code that
+// calls something that writes and names a held file or folder counts as an edit of it. A name built from
+// pieces gets through; the same name in another folder is stopped too, and the answer says what to do then.
+const WRITES = /\b(?:write|append|truncate|rename|copy|cp|rm|unlink|symlink|link)\w*\s*\(|\bcreateWriteStream\b|\bopen(?:Sync)?\s*\(.{0,300}?['"`](?:r\+|[wa]x?\+?)['"`]/s;
+const PRINTS = /\b(?:nodeRepl|stdout|stderr)\s*\.\s*write\s*\(/g;
+
+function heldInCode(agent, input) {
+  if (agent !== 'codex' || !/(?:^|__)js$/.test(input.tool_name || '')) return [];
+  const code = String(input.tool_input?.code || '');
+  if (!WRITES.test(code.replace(PRINTS, '('))) return [];
+  const names = (file) => new RegExp(`(?<![\\w.-])${path.basename(file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(code);
+  return listHolds({ project: input.cwd && repoOf(realPath(cleanPath(input.cwd))) }).filter((h) => h.by !== agent && names(h.path));
+}
+
 function denial(agent, input) {
   const files = editedFiles(agent, input);
-  const holds = files.length ? blocking(agent, files) : [];
+  const holds = files.length ? blocking(agent, files) : heldInCode(agent, input);
   if (!holds.length) {
     if (files.length) recordEdit(agent, files[0]);
     return null;
   }
-  return `agent-connector stopped this edit: ${holds.map(describe).join('; ')}. Do not change it another way, such as through the shell. `
+  const copy = files.length ? '' : ' If the code changes another file with the same name, such as the copy in your own worktree, use apply_patch with its absolute path.';
+  return `agent-connector stopped this edit: ${holds.map(describe).join('; ')}. Do not change it another way, such as through the shell.${copy} `
     + `Work on something else, ask ${[...new Set(holds.map((h) => h.by))].join(' or ')} with send_message, or tell the user.`;
 }
 
