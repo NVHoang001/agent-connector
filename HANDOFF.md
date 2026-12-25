@@ -108,7 +108,7 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 |---|---|---|
 | `~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/config/mcp_config.json` | Thêm MCP `agent-connector` | `.bak-2026-12-24-connector` |
 | `~/.claude/settings.json` | Thêm hook `UserPromptSubmit`, rồi `PreToolUse` | `.bak-2026-12-24-connector-hook`, `.bak-2026-12-24-connector-hold` |
-| `~/.codex/hooks.json`, `~/.gemini/config/hooks.json` | Tạo mới với hook báo tin, rồi thêm `PreToolUse` | `.bak-2026-12-24-connector-hold` |
+| `~/.codex/hooks.json`, `~/.gemini/config/hooks.json` | Tạo mới với hook báo tin, rồi thêm `PreToolUse`. Codex có thêm mục cho `js` | `.bak-2026-12-24-connector-hold`, riêng Codex còn `.bak-2026-12-25-connector-js` |
 | `~/.agent-connector/` | Tạo mới. Có bộ nhớ tạm, dấu sửa file và 3 tin thử đã đọc; bảng việc trống. `cache/sessions-v1.json` và `sessions-v2.json` không còn dùng | |
 
 - Cả ba hook trỏ thẳng tới `D:/agent-connector/src/hook.mjs`: dời thư mục này là hook và MCP ngừng chạy.
@@ -119,7 +119,7 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 
 **Dò lỗi cho project lớn, 25/12/2026** (repo thử `D:\kho-fifo`, `npm run probe`): đã sửa 8 lỗi critical, test ở `test/large.test.mjs`. Còn lại:
 
-- **Hook chặn `js` của Codex chưa bật:** cần người dùng cho sửa `matcher` trong `~/.codex/hooks.json` rồi duyệt lại ở `/hooks`. Tên công cụ mà Codex gửi cho hook chưa được kiểm tra thật.
+- **Hook chặn `js` của Codex chờ duyệt:** đã thêm mục `PreToolUse` thứ hai, `matcher` là `^(mcp__node_repl__)?js$`, vào `~/.codex/hooks.json` ngày 25/12. Mục `apply_patch` cũ vẫn được tin cậy và vẫn chặn. Người dùng cần duyệt mục mới ở `/hooks`, sau đó chạy `node live/hook-codex.mjs <thư mục mới>` trong `D:\kho-fifo`: dòng `js` phải báo file không đổi. Nếu vẫn sửa được thì tên công cụ Codex gửi cho hook khác với `matcher`.
 - `release_files` không ghi `paths` thì nhả cả worktree của việc đang làm.
 - Khóa commit của phiên đã chết không gỡ được nếu Windows cấp lại mã tiến trình đó cho chương trình khác.
 - Nhận lại việc cũ không được báo nhánh chậm hơn `main`; `list_tasks` theo ID không chia trang.

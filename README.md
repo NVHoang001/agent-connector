@@ -148,7 +148,7 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 - Ra lệnh thẳng cho hai agent ở thư mục chính, không qua bảng việc, thì chỉ có cảnh báo chứ không bị chặn.
 - Người dùng chọn điều phối, nhưng connector không kiểm được lệnh đó có thật do người dùng ra không.
 - Giữ file chỉ chặn công cụ sửa file. Sửa bằng lệnh shell, script hay tự tay thì không bị chặn.
-- Codex còn sửa file bằng công cụ JavaScript (`js`). Hook nhận ra code có lệnh ghi và có tên file đang giữ, nhưng chỉ khi `matcher` của `PreToolUse` trong `~/.codex/hooks.json` gồm cả công cụ đó. Tên file ghép từ nhiều mảnh thì lọt; file trùng tên ở thư mục khác thì có thể bị chặn nhầm.
+- Codex còn sửa file bằng công cụ JavaScript (`js`). Hook nhận ra code có lệnh ghi và có tên file đang giữ, nhưng chỉ khi `~/.codex/hooks.json` có mục `PreToolUse` cho công cụ đó và người dùng đã duyệt ở `/hooks`. Tên file ghép từ nhiều mảnh thì lọt; file trùng tên ở thư mục khác thì có thể bị chặn nhầm.
 - Giữ file cũng tính theo agent: hai phiên Claude không chặn nhau.
 - Khóa commit chỉ điều phối các server connector đã cập nhật. Lệnh Git trực tiếp, tiến trình của hook Git và server phiên bản cũ vẫn có thể thay đổi thư mục. Mở lại cả ba agent sau khi nâng cấp. HEAD và số thay đổi không xác nhận nội dung diff chưa commit.
 - Khi xem task đang mở, mỗi server nhớ tối đa 10.000 ID đã đóng vì `done` là trạng thái cuối. Sau khi khôi phục bản sao lưu ngoài connector, mở lại phiên để làm mới danh sách. Tra cứu trực tiếp bằng ID, `include_done: true` và `workspace_health` luôn đọc lại dữ liệu.
