@@ -27,29 +27,21 @@ Mọi phần đã xong nằm trên nhánh `main`. Remote công khai: `NVHoang001
 | 3.5C | Có workspace_health, báo cáo dung lượng theo yêu cầu, cảnh báo worktree còn lại và phục hồi qua update_task. Chỉ báo cáo, không xóa cache hoặc worktree |
 | 3.5D | Xong. Đã thử Git merge và abort trong repo giả, và thử trên cả ba app desktop |
 | Dò và sửa lỗi cho project lớn | Xong. Đã sửa 8 lỗi critical, đã xác nhận hook chặn `js` với Codex thật |
+| Sẵn sàng cho project lớn, 25/12 | Xong. Sửa 4 lỗi còn lại của đợt dò và các lỗi tìm thêm trên repo giả 40.000 file (xem "Đã kiểm tra"). Phiên agent đang mở phải mở lại mới có bản mới |
 | 4. Tự gọi agent chạy ngầm | Có CLI hỏi ý kiến từng lượt. Chưa tự chạy task sửa code |
 | 5. Quy trình đội, trang web theo dõi | Chưa làm |
 
 ## Việc tiếp theo
 
-**1. Lỗi còn lại của đợt dò, chưa được giao, hỏi trước khi làm.** Xếp theo mức nên làm:
+**1. Dùng thật ở `một repo riêng của người dùng`, từ 25/12/2026.** Người dùng chọn repo này và Claude điều phối, khớp với tài liệu của repo. Đã đặt vai và thử hook: cả ba agent nhận đúng vai, file đang giữ bị chặn. Lúc đặt vai repo chưa có git nên các agent tránh nhau bằng `hold_files`; ngày 25/12 thấy repo đã có git và remote, nên từ giờ mỗi việc có worktree riêng. Chưa thử worktree ở đó. Dùng vài ngày rồi mới làm chặng 4.
 
-1. `release_files` không ghi `paths` thì nhả cả worktree của việc đang làm. Test "health check is read-only…" ở `stage4` đang dựa vào điều này, nên muốn đổi phải báo người dùng.
-2. Nhận lại việc cũ không được báo nhánh đã chậm hơn `main` (ca 10).
-3. `list_tasks` theo ID không chia trang, việc có lịch sử dài bị cắt (ca 12).
-4. Khóa commit của phiên đã chết không gỡ được nếu Windows cấp lại mã tiến trình đó (ca 08, hiếm).
-
-Chưa dò: Claude thật, app desktop với bản mới, đổi người điều phối giữa chừng, repo thật hàng chục nghìn file.
-
-**2. Dùng thật ở `một repo riêng của người dùng`, từ 25/12/2026.** Người dùng chọn repo này và Claude điều phối, khớp với tài liệu của repo. Đã đặt vai và thử hook: cả ba agent nhận đúng vai, file đang giữ bị chặn. Lúc đặt vai repo chưa có git nên các agent tránh nhau bằng `hold_files`; ngày 25/12 thấy repo đã có git và remote, nên từ giờ mỗi việc có worktree riêng. Chưa thử worktree ở đó. Dùng vài ngày rồi mới làm chặng 4.
-
-**3. Chặng 4, phần còn lại: tự gọi agent.** Người dùng đã duyệt cả lộ trình, làm lần lượt; chỉ bắt đầu khi được bảo. Chạy ngầm `claude -p`, `codex exec`, `agy -p` trong worktree của việc. Rào đã hứa:
+**2. Chặng 4, phần còn lại: tự gọi agent.** Người dùng đã duyệt cả lộ trình, làm lần lượt; chỉ bắt đầu khi được bảo. Chạy ngầm `claude -p`, `codex exec`, `agy -p` trong worktree của việc. Rào đã hứa:
 
 - giới hạn số lượt gọi nhau, thời gian và số agent chạy cùng lúc; có lệnh dừng tất cả;
 - không dùng cờ bỏ qua mọi quyền, không push, không xóa dữ liệu;
 - chỉ người dùng duyệt việc gộp code. Tin từ agent khác không phải là sự đồng ý của người dùng.
 
-**4. Chặng 5, phần còn lại:** chia việc, làm, kiểm chứng theo luật từng repo, người dùng duyệt; trang web local theo dõi. Người dùng chọn để từng repo quy định việc kiểm chéo và tiêu chí đạt.
+**3. Chặng 5, phần còn lại:** chia việc, làm, kiểm chứng theo luật từng repo, người dùng duyệt; trang web local theo dõi. Người dùng chọn để từng repo quy định việc kiểm chéo và tiêu chí đạt.
 
 ### Chống vòng lặp khi triển khai chặng 4
 
@@ -87,7 +79,7 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 
 Chỉ có trên máy, dùng để dò lỗi connector; chất lượng sản phẩm của nó không quan trọng. Kết quả từng lỗi ở `docs/ket-qua-2026-12-25.md` của repo đó.
 
-- `npm run probe`: 13 ca bằng agent giả, dưới 1 phút, không tốn quota. Hiện 10 đạt, 3 báo lỗi đúng như mục 1 của "Việc tiếp theo" (08, 10, 12).
+- `npm run probe`: 13 ca bằng agent giả, dưới 1 phút, không tốn quota. Hiện 13/13 đạt.
 - `node live/run.mjs <thư mục mới> [codex|antigravity]`: agent thật, tốn quota.
 - **Model người dùng chọn riêng cho repo này:** Codex `gpt-6.2-sol` medium, Antigravity `gemini-helium-high`. Không đổi sang model khác; luật model rẻ trong `AGENTS.md` không áp dụng ở đó.
 
@@ -95,13 +87,15 @@ Chỉ có trên máy, dùng để dò lỗi connector; chất lượng sản ph�
 
 | Phần | Kết quả |
 |---|---|
-| `npm test` | 75/75 đạt ngoài sandbox trên dữ liệu giả, chạy theo từng file song song, `stage4` chia hai bằng `--test-name-pattern`, phần cuối dùng `--test-skip-pattern` với mọi mẫu trước: dưới 1 phút. Sandbox Codex chặn hard link của ledger |
+| `npm test` | 88/88 đạt ngoài sandbox trên dữ liệu giả, chạy theo từng file song song, `stage4` chia hai bằng `--test-name-pattern`, phần cuối dùng `--test-skip-pattern` với mọi mẫu trước: khoảng 1–2 phút. Sandbox Codex chặn hard link của ledger |
 | `node test/bench-sessions.mjs` | Phiên giả 500 MiB đọc và liệt kê thành công. RSS đỉnh tăng khoảng 17 MiB với JSONL và 40 MiB với Zstandard trong một lần đo. Dữ liệu có nhiều dòng tool lặp lại, không đại diện mọi phiên |
 | `node test/bench-backlog.mjs` | 1.000 task, 990 đã đóng. Trung vị xem task mở 202 ms trước tối ưu. Sau tối ưu lần đầu 326 ms, 5 lần tiếp theo có trung vị 5 ms. Hộp thư 1.000 tin, tìm 10 tin chưa đọc mất khoảng 5 ms |
 | Đọc session và nhắn tin, 3 CLI | 12/12 |
 | Hook báo tin, 3 CLI, cấu hình thật | Có tin thì tự báo dù câu hỏi không nhắc tới |
 | Hook chặn sửa file, 3 CLI, cấu hình thật | File agent khác giữ bị chặn, file tự do sửa được. Với `agy`, hook không làm mất bước hỏi quyền |
 | Hook chặn công cụ `js` của Codex, cấu hình thật, 25/12 | Codex CLI, `gpt-6.2-sol` medium: file Claude giữ không đổi khi sửa bằng `apply_patch` và bằng `js`, cả hai lần Codex trích lời từ chối của connector. Tên công cụ hook nhận được là `mcp__node_repl__js`. Thử lại: `node live/hook-codex.mjs .tmp/<thư mục mới>` trong `D:\kho-fifo`, 2 lượt Codex, khoảng 30 giây. Chưa thử `js` trên app desktop |
+| Repo giả 40.000 file, 25/12 | Nhận việc 14 giây, ba agent cùng lúc 28 giây; server vẫn trả lời ping trong 2 ms khi đang tạo worktree (trước đó 11,5 giây). Ba agent commit cùng nội dung cùng lúc: 0 lỗi (trước đó 9/30) |
+| Claude thật (`haiku`, `claude -p`), 25/12 | Đọc đủ chi tiết việc, nhận việc, sửa trong worktree, commit qua `update_task`, bị chặn đúng ở file Codex giữ, `main` không đổi. Lần đầu nó làm mà không biết việc có `details`, nên bảng việc giờ hiện phần đầu và nhắc đọc đủ |
 | Không gian chung, 3 CLI chạy cùng lúc | Ba agent sửa cùng một file ở 3 worktree, commit vào 3 nhánh, `main` không đổi. Repo chỉ có `CLAUDE.md` mà Codex và Antigravity vẫn theo đúng luật. Codex điều phối đã duyệt và đóng việc của Claude |
 | App Claude (tab Code), 25/12 | Gọi được `get_workspace`, `workspace_health`, `list_sessions`, `read_messages`. Tự báo tin chưa đọc ở đầu lượt. Hook chặn đúng file agent khác giữ, file tự do sửa được |
 | App Codex, app Antigravity, 25/12 | Cả hai tự báo tin chưa đọc khi được hỏi câu không liên quan, gọi được `get_workspace` và `workspace_health`, bị chặn khi sửa file Claude giữ. Người dùng bấm, Claude đọc lại hai phiên để đối chiếu |
@@ -136,7 +130,7 @@ Chỉ có trên máy, dùng để dò lỗi connector; chất lượng sản ph�
 
 ## Điểm yếu đã biết
 
-Các lỗi dò được mà chưa sửa nằm ở mục 1 của "Việc tiếp theo".
+Các lỗi dò được đều đã sửa. Chưa dò: repo thật hàng chục nghìn file (mới thử repo giả), Git LFS, submodule đã khởi tạo trong worktree, phiên kéo dài nhiều giờ, app desktop với bản mới.
 
 Giới hạn người dùng cần biết nằm trong `README.md`. Ngoài ra:
 

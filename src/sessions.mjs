@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
-import { AGENTS, UserError, checkAgent, cleanPath, dataHome, isInside, listDir, readJson, userHome, writeAtomic } from './common.mjs';
+import { AGENTS, UserError, answerSize, checkAgent, cleanPath, dataHome, isInside, listDir, pieceEnd, readJson, userHome, writeAtomic } from './common.mjs';
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const HEAD = 256 * 1024;
@@ -354,7 +354,8 @@ export function listSessions({ project, agent, limit = 20 } = {}) {
   return { sessions: sessions.slice(0, limit), warnings };
 }
 
-export async function readSession({ id, agent, max_chars = 20000, before } = {}) {
+/** max_size: for a client that cuts long answers without saying so, the limit in answerSize. */
+export async function readSession({ id, agent, max_chars = 20000, before, max_size = Infinity } = {}) {
   if (!ID.test(id || '')) throw new UserError('id must be a full session id from list_sessions');
   if (agent) checkAgent(agent);
   const budget = Math.min(Math.max(Math.trunc(max_chars) || 20000, 500), 100000);
@@ -362,23 +363,28 @@ export async function readSession({ id, agent, max_chars = 20000, before } = {})
     const entry = SOURCES[name].files().find((f) => f.id.toLowerCase() === id.toLowerCase());
     if (!entry) continue;
     const end = Math.max(0, Math.trunc(before ?? Infinity));
-    let picked = [], used = 0, total = 0, start = 0;
+    const sizeOf = (text) => (max_size < Infinity ? answerSize(text) + 60 : 0); // 60: the line above each message
+    let picked = [], used = 0, size = 0, total = 0, start = 0;
     await SOURCES[name].messages(entry, m => {
       if (!m) return;
       const index = total++;
       if (index >= end) return;
       // Only the newest contiguous suffix fitting this page can reach the caller.
-      while (start < picked.length && used + m.text.length > budget) {
+      let { text } = m;
+      const cut = Math.min(budget, max_size < Infinity && sizeOf(text) > max_size ? pieceEnd(text, 0, (piece) => sizeOf(piece) <= max_size) : Infinity);
+      if (text.length > cut) text = `${text.slice(0, cut)}\n[cut: ${text.length - cut} more characters]`;
+      const own = sizeOf(text);
+      while (start < picked.length && (used + m.text.length > budget || size + own > max_size)) {
         used -= picked[start].text.length;
+        size -= picked[start].own;
         picked[start++] = null;
       }
       if (start >= 1024) { picked = picked.slice(start); start = 0; }
-      const text = m.text.length > budget
-        ? `${m.text.slice(0, budget)}\n[cut: ${m.text.length - budget} more characters]` : m.text;
-      picked.push({ index, ...m, text });
+      picked.push({ index, ...m, text, own });
       used += text.length;
+      size += own;
     });
-    const messages = picked.slice(start);
+    const messages = picked.slice(start).map(({ own, ...m }) => m);
     return { agent: name, id: entry.id, total, messages, older_before: messages[0]?.index || null };
   }
   throw new UserError(`No session ${id} found`);

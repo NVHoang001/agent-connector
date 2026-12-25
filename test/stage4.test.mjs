@@ -313,7 +313,7 @@ test('health check is read-only, catches review drift and needs no session scan'
   assert.equal((await health(true)).status, 'ok');
   git(folder, 'commit', '-qm', 'later', '--allow-empty');
   write(path.join(folder, 'pending.txt'), 'keep me');
-  await ok('codex', 'release_files', { project: repo });
+  await ok('codex', 'release_files', { project: repo, paths: [folder] });
   const before = await workspace('claude');
   const report = await health(true);
   assert.equal(report.status, 'attention');

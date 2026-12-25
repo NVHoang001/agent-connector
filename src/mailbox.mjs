@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { update } from './ledger.mjs';
-import { UserError, checkAgent, cleanPath, dataHome, listDir, newId, readJson, writeAtomic } from './common.mjs';
+import { MAX_ANSWER, UserError, answerSize, checkAgent, cleanPath, dataHome, listDir, newId, pieceEnd, readJson, writeAtomic } from './common.mjs';
 import { aboutFolder } from './workspace.mjs';
 
 const MSG_ID = /^\d{17}-[0-9a-f]{8}$/;
@@ -68,26 +68,13 @@ export function pending(agent, { project, include_read = false } = {}) {
     .filter((m) => m && (!about || !m.project || about(m.project)));
 }
 
-// Codex shows an agent about 40 KB of one tool answer and silently cuts the middle out. Whatever is
-// marked as read must have fitted, so an answer stays below that.
-const MAX_ANSWER = 24000;
-// A client may escape the answer once more before it cuts, which doubles a text full of quotes.
-const size = (m) => {
-  const text = JSON.stringify(m, null, 1);
-  return Math.max(Buffer.byteLength(text), 0.7 * Buffer.byteLength(JSON.stringify(text)));
-};
+// Whatever is marked as read must have fitted in the answer.
+const size = (m) => answerSize(JSON.stringify(m, null, 1));
 
 /** The part of a long body that fits, from a character offset. next is null when the end is reached. */
 function partOf(m, from) {
   const { body, ...rest } = m;
-  if (!Number.isInteger(from) || from < 0 || from >= body.length) throw new UserError(`from must be between 0 and ${body.length - 1}`);
-  let low = 1, high = body.length - from; // the longest piece that fits
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (size({ ...rest, body: body.slice(from, from + middle) }) <= MAX_ANSWER) low = middle; else high = middle - 1;
-  }
-  let end = from + low;
-  if (end < body.length && end - from > 1 && /[\uD800-\uDBFF]/.test(body[end - 1])) end--; // keep a surrogate pair whole
+  const end = pieceEnd(body, from, (piece) => size({ ...rest, body: piece }) <= MAX_ANSWER);
   return { ...rest, body: body.slice(from, end), body_from: from, body_length: body.length, next_from: end < body.length ? end : null };
 }
 

@@ -80,6 +80,32 @@ export function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
 }
 
+// Codex shows an agent about 40 KB of one tool answer and silently cuts the middle out, so a tool that
+// can return more must stay below this and say what it left out.
+export const MAX_ANSWER = 24000;
+
+/** Size of an answer. A client may escape it once more before it cuts, which doubles a text full of quotes. */
+export const answerSize = (text) => Math.max(Buffer.byteLength(text), 0.7 * Buffer.byteLength(JSON.stringify(text)));
+
+/** End of the longest piece of text from a character offset for which fits(piece) holds; at least one character. */
+export function pieceEnd(text, from, fits) {
+  if (!Number.isInteger(from) || from < 0 || from >= text.length) throw new UserError(`from must be between 0 and ${text.length - 1}`);
+  let low = 1, high = text.length - from;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(text.slice(from, from + middle))) low = middle; else high = middle - 1;
+  }
+  const end = from + low;
+  return end < text.length && low > 1 && /[\uD800-\uDBFF]/.test(text[end - 1]) ? end - 1 : end; // keep a surrogate pair whole
+}
+
+/** The first items that fit in max together. */
+export function firstFitting(items, max) {
+  let used = 0;
+  const n = items.findIndex((item) => (used += answerSize(JSON.stringify(item, null, 1))) > max);
+  return n < 0 ? items : items.slice(0, n);
+}
+
 export function listDir(dir) {
   try { return fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
     if (e.code === 'ENOENT') return [];

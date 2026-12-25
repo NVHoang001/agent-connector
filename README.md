@@ -38,10 +38,10 @@ Cách chắc nhất: để luật trong `AGENTS.md`, còn `CLAUDE.md` chỉ có 
 | `send_message` | Gửi tin (`message`) hoặc giao việc (`task`) cho agent khác |
 | `read_messages` | Đọc tin gửi cho mình. Thư dài được chia nhiều lần đọc, phần nào trả về trọn vẹn mới đánh dấu đã đọc |
 | `create_task` | Thêm việc vào bảng chung. Giao đích danh bằng `for` thì agent đó được nhắn tin |
-| `list_tasks` | Xem việc chưa xong và file đang được giữ. Thêm `id` để xem đủ chi tiết và lịch sử một việc |
+| `list_tasks` | Xem việc chưa xong và file đang được giữ. Bảng chỉ hiện phần đầu của chi tiết; thêm `id` để xem đủ chi tiết và lịch sử một việc. Dài quá thì chia trang (`from`, `skip`), và luôn nói còn thiếu bao nhiêu |
 | `update_task` | Nhận việc, chuyển sang chờ review, trả lại để sửa, đóng việc hoặc bỏ việc. Nhận việc trong repo git thì có worktree riêng. Thêm `commit` để commit vào nhánh của việc |
 | `hold_files` | Giữ file hoặc thư mục trước khi sửa |
-| `release_files` | Nhả file mình đang giữ |
+| `release_files` | Nhả file mình đang giữ. Không ghi `paths` thì nhả hết, trừ worktree của việc chưa xong |
 
 Ví dụ câu lệnh cho agent: "Dùng agent-connector xem Codex vừa làm gì trong repo này", "Giao cho Antigravity viết phần giao diện", "Đọc hộp thư đi".
 
@@ -54,7 +54,7 @@ Ví dụ: Claude tạo việc "Thêm nút xuất Excel" cho Codex. Codex nhận 
 - **Worktree** nằm ở `<repo>/.worktrees/<mã việc>`, nhánh `task/<mã việc>`, bắt đầu từ commit cuối. Phần chưa commit ở thư mục chính không có trong đó, agent sẽ được báo.
 - **Một việc chỉ một agent nhận được**, kể cả khi hai agent bấm cùng lúc.
 - Nếu tạo hoặc giữ worktree thất bại, task trở lại `waiting` nếu vẫn thuộc lượt nhận đó. Không sửa thư mục chính để làm thay. Thư mục ngoài Git vẫn dùng được `hold_files`.
-- Khi nhận lại worktree cũ, kiểm tra HEAD, diff và file chưa được Git theo dõi. Lệnh commit có thể gom cả phần người trước để lại. Bàn giao `review` ghi HEAD và số thay đổi chưa commit vào lịch sử nếu có worktree.
+- Khi nhận lại worktree cũ, kiểm tra HEAD, diff và file chưa được Git theo dõi. Nếu nhánh đã chậm hơn thư mục chính, agent được báo chậm bao nhiêu commit. Lệnh commit có thể gom cả phần người trước để lại. Bàn giao `review` ghi HEAD và số thay đổi chưa commit vào lịch sử nếu có worktree.
 - **Giữ file kéo dài tối đa 4 giờ**, giữ lại lần nữa để gia hạn. File cũng được nhả khi việc gắn với nó xong hoặc bị bỏ.
 - **Worktree của việc được giữ tới khi việc xong hoặc bị bỏ**, không hết hạn sau 4 giờ.
 - **Đóng việc (`done`) bị từ chối** nếu nhánh đã đổi sau khi gửi duyệt, hoặc worktree còn thay đổi chưa commit. Cho nộp lại rồi duyệt, hoặc xem đúng phần đó rồi thêm `accept_as_is: true`.
@@ -143,6 +143,9 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 - "Đã đọc" tính theo agent, không theo phiên: hai phiên Codex cùng repo thì phiên đọc trước nhận tin.
 - Worktree không tự bị xóa. Sau khi gộp nhánh, xóa bằng `git worktree remove <thư mục>`.
 - Worktree nằm trong repo nên công cụ quét cả repo (test, lint, tìm kiếm) có thể quét luôn `.worktrees/`; cần thì thêm nó vào danh sách bỏ qua của công cụ đó.
+- Repo lớn thì nhận việc lâu: 40.000 file nhỏ mất khoảng 14 giây trên máy này, ba agent cùng lúc khoảng 28 giây. Tool nào hết kiên nhẫn trước thì worktree vẫn được tạo tiếp; hỏi lại việc đó sẽ thấy đường dẫn.
+- Submodule trong worktree là thư mục rỗng, agent được báo. File đặt vào đó không commit được, connector từ chối và nêu tên thư mục. Cần sửa submodule thì chạy `git submodule update --init` trong worktree.
+- Repo chưa có commit nào, hoặc thư mục chính đang rebase dở, thì chưa nhận việc được. Đang merge dở, không ở nhánh nào, hoặc sparse checkout thì vẫn nhận được và agent được báo.
 - Worktree chỉ có file git quản lý: không có `.env`, `node_modules` hay môi trường Python của thư mục chính.
 - Hai nhánh sửa cùng một dòng vẫn xung đột lúc gộp. Khi đó người điều phối phải xử lý.
 - Ra lệnh thẳng cho hai agent ở thư mục chính, không qua bảng việc, thì chỉ có cảnh báo chứ không bị chặn.
@@ -152,6 +155,7 @@ Hộp thư và bộ nhớ tạm nằm ở `~/.agent-connector/`. Database của 
 - Giữ file cũng tính theo agent: hai phiên Claude không chặn nhau.
 - Khóa commit chỉ điều phối các server connector đã cập nhật. Lệnh Git trực tiếp, tiến trình của hook Git và server phiên bản cũ vẫn có thể thay đổi thư mục. Mở lại cả ba agent sau khi nâng cấp. HEAD và số thay đổi không xác nhận nội dung diff chưa commit.
 - Khi xem task đang mở, mỗi server nhớ tối đa 10.000 ID đã đóng vì `done` là trạng thái cuối. Sau khi khôi phục bản sao lưu ngoài connector, mở lại phiên để làm mới danh sách. Tra cứu trực tiếp bằng ID, `include_done: true` và `workspace_health` luôn đọc lại dữ liệu.
+- Codex cắt ngầm câu trả lời dài hơn khoảng 40 KB, nên `read_session` trả cho Codex ít hơn `max_chars` khi cần; một tin quá dài thì bị cắt và ghi rõ đã cắt bao nhiêu.
 - Đọc phiên theo khối vẫn phải quét lịch sử để đếm tin. Một dòng JSONL đặc biệt dài có thể dùng nhiều RAM. Chỉ phần đầu của phiên nén được đọc khi liệt kê.
 - Hook hỏng hoặc dữ liệu giữ file bị lỗi thì cho sửa bình thường, không chặn nhầm.
 - Nội dung session được đọc sẽ đi tới nhà cung cấp model của agent đang đọc.

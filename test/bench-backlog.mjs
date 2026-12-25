@@ -33,9 +33,9 @@ try {
     if (i < 990) fs.writeFileSync(path.join(read,id), '');
   }
   const start = performance.now();
-  assert.equal(listTasks({ project:w.repo }).length, 10);
+  assert.equal(listTasks({ project:w.repo }).tasks.length, 10);
   console.log({ cold_tasks_ms: Math.round(performance.now() - start),
-    tasks_1000_open_10_ms: median(() => listTasks({ project:w.repo }), 10),
+    tasks_1000_open_10_ms: median(() => listTasks({ project:w.repo }).tasks, 10),
     messages_1000_unread_10_ms: median(() => pending('codex',{project:w.repo}), 10),
     messages_1000_all_ms: median(() => pending('codex',{project:w.repo,include_read:true}), 1000) });
 } finally { w.cleanup(); }

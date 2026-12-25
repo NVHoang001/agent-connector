@@ -64,13 +64,16 @@ export function holdFiles(me, { project, paths, task, note, claim, untilTaskEnds
   return mine;
 }
 
-/** Releases this agent's own holds: the given paths and what lies below them, or all in the project. */
+/** Releases this agent's own holds: the given paths and what lies below them, or all in the project.
+ *  Without paths the worktrees of unfinished tasks stay held: they end with their task, and an agent that
+ *  tidies up after one piece of work must not open another session's worktree to everybody. */
 export function releaseFiles(me, { project, paths }) {
   const full = paths ? pathsIn(project, paths) : [realPath(needProject(project))];
-  const gone = release((h) => h.by === me && full.some((p) => isInside(h.path, p)));
+  const gone = release((h) => h.by === me && full.some((p) => isInside(h.path, p)) && (paths || h.until !== TASK_END || taskEnded(h)));
   if (!gone.length) {
     const wider = active(read(ledger())).find((h) => h.by === me && full.some((p) => isInside(p, h.path)));
-    if (wider) throw new UserError(`you hold the whole folder ${wider.path}; release that`);
+    if (wider && wider.until !== TASK_END) throw new UserError(`you hold the whole folder ${wider.path}; release that`);
+    if (wider && paths) throw new UserError(`${wider.path} is the worktree of an unfinished task and stays held until the task is done or given up`);
   }
   return gone;
 }
