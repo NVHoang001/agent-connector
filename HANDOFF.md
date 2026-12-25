@@ -26,20 +26,39 @@ Mọi phần đã xong nằm trên nhánh `main`. Remote công khai: `NVHoang001
 | 3.5B | Đã đọc theo khối, giới hạn phần tin giữ trong RAM, thêm tùy chọn bỏ qua phiên, đo bảng việc và hộp thư, nhớ ID task đã đóng |
 | 3.5C | Có workspace_health, báo cáo dung lượng theo yêu cầu, cảnh báo worktree còn lại và phục hồi qua update_task. Chỉ báo cáo, không xóa cache hoặc worktree |
 | 3.5D | Xong. Đã thử Git merge và abort trong repo giả, và thử trên cả ba app desktop |
+| Dò và sửa lỗi cho project lớn | Đã sửa 8 lỗi critical. Còn một bước xác nhận với Codex thật, xem "Việc tiếp theo" |
 | 4. Tự gọi agent chạy ngầm | Có CLI hỏi ý kiến từng lượt. Chưa tự chạy task sửa code |
 | 5. Quy trình đội, trang web theo dõi | Chưa làm |
 
 ## Việc tiếp theo
 
-**1. Dùng thật ở `một repo riêng của người dùng`, từ 25/12/2026.** Người dùng chọn repo này và Claude điều phối, khớp với tài liệu của repo. Đã đặt vai và thử hook: cả ba agent nhận đúng vai, file đang giữ bị chặn. Repo chưa có git nên không có worktree theo việc, các agent tránh nhau bằng `hold_files`. Dùng vài ngày rồi mới làm chặng 4.
+**1. Xác nhận hook chặn `js` của Codex (làm trước).** Codex hay sửa file bằng công cụ JavaScript thay cho `apply_patch`, nên trước đây sửa được file agent khác đang giữ. Code nhận diện nằm ở `heldInCode` trong `src/hook.mjs`. Ngày 25/12 đã thêm mục `PreToolUse` thứ hai vào `~/.codex/hooks.json`, `matcher` là `^(mcp__node_repl__)?js$`; người dùng đã duyệt, và `~/.codex/config.toml` đã ghi nhận (`pre_tool_use:1:0`). **Chưa thử lại sau khi duyệt.** Cách thử, tốn 2 lượt Codex, khoảng 30 giây:
 
-**2. Chặng 4, phần còn lại: tự gọi agent.** Người dùng đã duyệt cả lộ trình, làm lần lượt; chỉ bắt đầu khi được bảo. Chạy ngầm `claude -p`, `codex exec`, `agy -p` trong worktree của việc. Rào đã hứa:
+```powershell
+Set-Location D:\kho-fifo; node live/hook-codex.mjs .tmp/<yyyy-mm-dd>-js
+```
+
+- Đạt: cả dòng `patch` và dòng `js` đều ghi `held file unchanged: true`, và Codex trích lời từ chối của agent-connector. Khi đó sửa mục giới hạn về `js` trong `README.md` và xóa việc này.
+- Dòng `js` vẫn `false`: nghi nhất là tên công cụ Codex gửi cho hook khác `matcher` (tên hiện tại suy ra từ nhật ký `server: node_repl, tool: js`), hoặc code nằm ở trường khác `tool_input.code`. Phải thấy đầu vào thật của hook rồi mới sửa. Đổi `hooks.json` thì hỏi người dùng trước, và người dùng phải duyệt lại ở `/hooks`. Không tự ghi `trusted_hash`, không dùng cờ bỏ qua bước duyệt.
+
+**2. Lỗi còn lại của đợt dò, chưa được giao, hỏi trước khi làm.** Xếp theo mức nên làm:
+
+1. `release_files` không ghi `paths` thì nhả cả worktree của việc đang làm. Test "health check is read-only…" ở `stage4` đang dựa vào điều này, nên muốn đổi phải báo người dùng.
+2. Nhận lại việc cũ không được báo nhánh đã chậm hơn `main` (ca 10).
+3. `list_tasks` theo ID không chia trang, việc có lịch sử dài bị cắt (ca 12).
+4. Khóa commit của phiên đã chết không gỡ được nếu Windows cấp lại mã tiến trình đó (ca 08, hiếm).
+
+Chưa dò: Claude thật, app desktop với bản mới, đổi người điều phối giữa chừng, repo thật hàng chục nghìn file.
+
+**3. Dùng thật ở `một repo riêng của người dùng`, từ 25/12/2026.** Người dùng chọn repo này và Claude điều phối, khớp với tài liệu của repo. Đã đặt vai và thử hook: cả ba agent nhận đúng vai, file đang giữ bị chặn. Lúc đặt vai repo chưa có git nên các agent tránh nhau bằng `hold_files`; ngày 25/12 thấy repo đã có git và remote, nên từ giờ mỗi việc có worktree riêng. Chưa thử worktree ở đó. Dùng vài ngày rồi mới làm chặng 4.
+
+**4. Chặng 4, phần còn lại: tự gọi agent.** Người dùng đã duyệt cả lộ trình, làm lần lượt; chỉ bắt đầu khi được bảo. Chạy ngầm `claude -p`, `codex exec`, `agy -p` trong worktree của việc. Rào đã hứa:
 
 - giới hạn số lượt gọi nhau, thời gian và số agent chạy cùng lúc; có lệnh dừng tất cả;
 - không dùng cờ bỏ qua mọi quyền, không push, không xóa dữ liệu;
 - chỉ người dùng duyệt việc gộp code. Tin từ agent khác không phải là sự đồng ý của người dùng.
 
-**3. Chặng 5, phần còn lại:** chia việc, làm, kiểm chứng theo luật từng repo, người dùng duyệt; trang web local theo dõi. Người dùng chọn để từng repo quy định việc kiểm chéo và tiêu chí đạt.
+**5. Chặng 5, phần còn lại:** chia việc, làm, kiểm chứng theo luật từng repo, người dùng duyệt; trang web local theo dõi. Người dùng chọn để từng repo quy định việc kiểm chéo và tiêu chí đạt.
 
 ### Chống vòng lặp khi triển khai chặng 4
 
@@ -73,11 +92,19 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 1. Ba điểm ở bảng trên, nếu muốn khác.
 2. Trước chặng 4: cấp hẳn quyền `mcp(agent-connector/…)` cho Antigravity chạy ngầm, hay chỉ cấp tạm mỗi lần chạy. Lúc test chỉ cấp tạm.
 
+## Repo thử `D:\kho-fifo`
+
+Chỉ có trên máy, dùng để dò lỗi connector; chất lượng sản phẩm của nó không quan trọng. Kết quả từng lỗi ở `docs/ket-qua-2026-12-25.md` của repo đó.
+
+- `npm run probe`: 13 ca bằng agent giả, dưới 1 phút, không tốn quota. Hiện 10 đạt, 3 báo lỗi đúng như mục 2 ở trên (08, 10, 12).
+- `node live/run.mjs <thư mục mới> [codex|antigravity]`: agent thật, tốn quota.
+- **Model người dùng chọn riêng cho repo này:** Codex `gpt-6.2-sol` medium, Antigravity `gemini-helium-high`. Không đổi sang model khác; luật model rẻ trong `AGENTS.md` không áp dụng ở đó.
+
 ## Đã kiểm tra
 
 | Phần | Kết quả |
 |---|---|
-| `npm test` | 75/75 đạt ngoài sandbox trên dữ liệu giả, chạy theo từng file song song, `stage4` chia bốn bằng `--test-name-pattern`, phần cuối dùng `--test-skip-pattern` với mọi mẫu trước: khoảng 35 giây. Sandbox Codex chặn hard link của ledger |
+| `npm test` | 75/75 đạt ngoài sandbox trên dữ liệu giả, chạy theo từng file song song, `stage4` chia hai bằng `--test-name-pattern`, phần cuối dùng `--test-skip-pattern` với mọi mẫu trước: dưới 1 phút. Sandbox Codex chặn hard link của ledger |
 | `node test/bench-sessions.mjs` | Phiên giả 500 MiB đọc và liệt kê thành công. RSS đỉnh tăng khoảng 17 MiB với JSONL và 40 MiB với Zstandard trong một lần đo. Dữ liệu có nhiều dòng tool lặp lại, không đại diện mọi phiên |
 | `node test/bench-backlog.mjs` | 1.000 task, 990 đã đóng. Trung vị xem task mở 202 ms trước tối ưu. Sau tối ưu lần đầu 326 ms, 5 lần tiếp theo có trung vị 5 ms. Hộp thư 1.000 tin, tìm 10 tin chưa đọc mất khoảng 5 ms |
 | Đọc session và nhắn tin, 3 CLI | 12/12 |
@@ -88,7 +115,7 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 | App Codex, app Antigravity, 25/12 | Cả hai tự báo tin chưa đọc khi được hỏi câu không liên quan, gọi được `get_workspace` và `workspace_health`, bị chặn khi sửa file Claude giữ. Người dùng bấm, Claude đọc lại hai phiên để đối chiếu |
 | Gộp các nhánh việc vào nhánh chính | Trong repo Git tạm, gộp thành công một nhánh và hủy gộp nhánh xung đột, giữ cả hai nhánh. Không gộp nhánh dự án thật |
 
-**Review độc lập:** chặng 3 và phần không gian chung đã review; chặng 1, 2 chưa review riêng. Lỗi nặng nhất từng có: `commit` gom cả phần người dùng chưa commit ở thư mục chính, khi worktree bị xóa dở hoặc có biến môi trường `GIT_*`. Đã sửa, có test, review lại xác nhận hết. Các sửa đổi sau lần review lại (đường dẫn dài, worktree nằm ngoài repo) mới qua test.
+**Review độc lập:** đợt sửa 8 lỗi (`4ff15da`) đã review hai lần, không có lỗi chặn; vài sửa nhỏ sau lần hai (thông báo khi đóng việc, tên file bí mật, hook thiếu `cwd`) mới qua test. chặng 3 và phần không gian chung đã review; chặng 1, 2 chưa review riêng. Lỗi nặng nhất từng có: `commit` gom cả phần người dùng chưa commit ở thư mục chính, khi worktree bị xóa dở hoặc có biến môi trường `GIT_*`. Đã sửa, có test, review lại xác nhận hết. Các sửa đổi sau lần review lại (đường dẫn dài, worktree nằm ngoài repo) mới qua test.
 
 **Phiên bản lúc test:** Claude Code 2.1.354, Codex CLI 0.180.0 (chặng 1 thử với 0.171.0), `agy` 1.6.4, Node 26.8.1. App: Codex 26.1218, Antigravity 2.43.0.
 
@@ -117,12 +144,7 @@ Claude tự chọn vì người dùng chưa trả lời, và đã báo lại. Ng
 
 ## Điểm yếu đã biết
 
-**Dò lỗi cho project lớn, 25/12/2026** (repo thử `D:\kho-fifo`, `npm run probe`): đã sửa 8 lỗi critical, test ở `test/large.test.mjs`. Còn lại:
-
-- **Hook chặn `js` của Codex chờ duyệt:** đã thêm mục `PreToolUse` thứ hai, `matcher` là `^(mcp__node_repl__)?js$`, vào `~/.codex/hooks.json` ngày 25/12. Mục `apply_patch` cũ vẫn được tin cậy và vẫn chặn. Người dùng cần duyệt mục mới ở `/hooks`, sau đó chạy `node live/hook-codex.mjs <thư mục mới>` trong `D:\kho-fifo`: dòng `js` phải báo file không đổi. Nếu vẫn sửa được thì tên công cụ Codex gửi cho hook khác với `matcher`.
-- `release_files` không ghi `paths` thì nhả cả worktree của việc đang làm.
-- Khóa commit của phiên đã chết không gỡ được nếu Windows cấp lại mã tiến trình đó cho chương trình khác.
-- Nhận lại việc cũ không được báo nhánh chậm hơn `main`; `list_tasks` theo ID không chia trang.
+Các lỗi dò được mà chưa sửa nằm ở mục 2 của "Việc tiếp theo".
 
 Giới hạn người dùng cần biết nằm trong `README.md`. Ngoài ra:
 
